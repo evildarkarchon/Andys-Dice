@@ -153,7 +153,7 @@ class QualityPresetTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"5000000, 2", "2, 5000000", "3000, 3000"})
+    @CsvSource({"5000000, 2", "2, 5000000", "3000, 3000", "2147483647, 2", "2147483647, 2147483647"})
     void cappedTargetsNeverExceedThePixelBudgetOrDropBelowOnePixel(int width, int height) {
         for (QualityPreset preset : new QualityPreset[] {QualityPreset.LOW, QualityPreset.MEDIUM}) {
             QualityPreset.TargetSize capped = preset.fitRenderTarget(width, height);
@@ -162,5 +162,15 @@ class QualityPresetTest {
             assertThat((long) capped.width() * capped.height())
                     .isLessThanOrEqualTo(QualityPreset.MAX_RENDER_TARGET_PIXELS);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QualityPreset.class, names = {"LOW", "MEDIUM"})
+    void extremeAspectRatiosClampTheLongerSideToThePixelBudget(QualityPreset preset) {
+        int maxSide = (int) QualityPreset.MAX_RENDER_TARGET_PIXELS;
+        assertThat(preset.fitRenderTarget(Integer.MAX_VALUE, 1))
+                .isEqualTo(new QualityPreset.TargetSize(maxSide, 1));
+        assertThat(preset.fitRenderTarget(1, Integer.MAX_VALUE))
+                .isEqualTo(new QualityPreset.TargetSize(1, maxSide));
     }
 }
