@@ -162,10 +162,6 @@ class EntryErrorsTest extends HeadlessUiTest {
         assertThat(fromFx(HeadlessUiTest::showingPopups)).hasSize(1);
     }
 
-    private RollEntry entry() {
-        return session.entry();
-    }
-
     /** The one popup window showing; fails unless exactly one is. */
     private static PopupWindow onlyPopup() throws Exception {
         List<PopupWindow> popups = fromFx(HeadlessUiTest::showingPopups);

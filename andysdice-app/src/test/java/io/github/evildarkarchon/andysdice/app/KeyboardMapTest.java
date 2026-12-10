@@ -40,7 +40,7 @@ class KeyboardMapTest extends HeadlessUiTest {
         expected.add(ui().rollButton());
         expected.add(ui().tabs());
         // The History tab is open at first run: its list (Clear all… is disabled while it is empty).
-        expected.add(history.list());
+        expected.add(history().list());
         expected.add(ui().bell());
         expected.add(ui().expressionBox());
 
@@ -53,7 +53,7 @@ class KeyboardMapTest extends HeadlessUiTest {
     void shiftTabRunsTheSameOrderBackwards() throws Exception {
         List<Node> expected = new ArrayList<>();
         expected.add(ui().bell());
-        expected.add(history.list());
+        expected.add(history().list());
         expected.add(ui().tabs());
         expected.add(ui().rollButton());
         expected.addAll(ui().dieButtons().reversed());
@@ -72,7 +72,7 @@ class KeyboardMapTest extends HeadlessUiTest {
         pulse(stage.getScene());
         onFx(() -> ui().tabs().requestFocus());
 
-        assertThat(walk(KeyCode.TAB, 3)).containsExactly(saved.newButton(), saved.list(), ui().bell());
+        assertThat(walk(KeyCode.TAB, 3)).containsExactly(saved().newButton(), saved().list(), ui().bell());
     }
 
     @Test
@@ -95,8 +95,8 @@ class KeyboardMapTest extends HeadlessUiTest {
 
         // Enter on a Roll History row.
         onFx(() -> {
-            history.list().requestFocus();
-            history.list().getSelectionModel().select(0);
+            history().list().requestFocus();
+            history().list().getSelectionModel().select(0);
         });
         onFx(() -> robot().keyType(KeyCode.ENTER));
         playToRest();
@@ -106,8 +106,8 @@ class KeyboardMapTest extends HeadlessUiTest {
         onFx(() -> ui().tabs().getSelectionModel().select(ui().savedTab()));
         pulse(stage.getScene());
         onFx(() -> {
-            saved.list().requestFocus();
-            saved.list().getSelectionModel().select(0);
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
         });
         onFx(() -> robot().keyType(KeyCode.ENTER));
         playToRest();
@@ -132,7 +132,7 @@ class KeyboardMapTest extends HeadlessUiTest {
 
     @Test
     void pickingAnotherTabFromInsideTheOpenOneMovesFocusToTheTabsNotIntoAHiddenTab() throws Exception {
-        onFx(() -> history.list().requestFocus());
+        onFx(() -> history().list().requestFocus());
 
         ctrl(KeyCode.DIGIT3);
 
@@ -179,9 +179,9 @@ class KeyboardMapTest extends HeadlessUiTest {
 
         ctrl(KeyCode.S);
 
-        assertThat(fromFx(() -> saved.dialog().isPresent())).isTrue();
-        assertThat(fromFx(() -> saved.dialog().orElseThrow().expressionField().getText())).isEqualTo("2d6+3");
-        onFx(() -> saved.dialog().orElseThrow().dialog().close());
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isTrue();
+        assertThat(fromFx(() -> saved().dialog().orElseThrow().expressionField().getText())).isEqualTo("2d6+3");
+        onFx(() -> saved().dialog().orElseThrow().dialog().close());
     }
 
     @Test
@@ -193,7 +193,7 @@ class KeyboardMapTest extends HeadlessUiTest {
             }
         }
         // Wherever focus is: on a button, on the tabs, on a list; each key alone leaves the window as it was.
-        for (Node focus : List.of(ui().rollButton(), ui().tabs(), history.list(), ui().bell())) {
+        for (Node focus : List.of(ui().rollButton(), ui().tabs(), history().list(), ui().bell())) {
             onFx(focus::requestFocus);
             for (KeyCode key : keys) {
                 onFx(() -> robot().keyType(key));
@@ -201,7 +201,7 @@ class KeyboardMapTest extends HeadlessUiTest {
             }
             assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
             assertThat(fromFx(HeadlessUiTest::showingPopups)).isEmpty();
-            assertThat(fromFx(() -> saved.dialog().isPresent())).isFalse();
+            assertThat(fromFx(() -> saved().dialog().isPresent())).isFalse();
             assertThat(fromFx(() -> ui().expressionBox().getText())).isEmpty();
         }
         assertThat(tray.shows()).isZero();
@@ -224,10 +224,10 @@ class KeyboardMapTest extends HeadlessUiTest {
             ui().expressionBox().setText("2d6+1d7kh1");
             robot().keyType(KeyCode.ENTER);
         });
-        assertThat(fromFx(() -> session.entry().errorPopup().isShowing())).isTrue();
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
 
         esc();
-        assertThat(fromFx(() -> session.entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
         assertThat(queued()).contains("1d8");
 
         esc();
@@ -252,18 +252,18 @@ class KeyboardMapTest extends HeadlessUiTest {
         playToRest();
         rollWithARollQueued();
         onFx(() -> {
-            history.list().requestFocus();
-            history.list().getSelectionModel().select(0);
+            history().list().requestFocus();
+            history().list().getSelectionModel().select(0);
         });
         onFx(() -> {
             robot().keyPress(KeyCode.SHIFT);
             robot().keyType(KeyCode.F10);
             robot().keyRelease(KeyCode.SHIFT);
         });
-        assertThat(fromFx(() -> history.menu().isShowing())).isTrue();
+        assertThat(fromFx(() -> history().menu().isShowing())).isTrue();
 
         esc();
-        assertThat(fromFx(() -> history.menu().isShowing())).isFalse();
+        assertThat(fromFx(() -> history().menu().isShowing())).isFalse();
         assertThat(queued()).contains("1d8");
     }
 
@@ -275,7 +275,7 @@ class KeyboardMapTest extends HeadlessUiTest {
         roll("1d6");
         playToRest();
         rollWithARollQueued();
-        for (Node focus : List.of(ui().expressionBox(), history.list())) {
+        for (Node focus : List.of(ui().expressionBox(), history().list())) {
             Popup leaky = fromFx(() -> {
                 Popup popup = new Popup();
                 popup.getContent().add(new Label("A popup"));
@@ -297,14 +297,14 @@ class KeyboardMapTest extends HeadlessUiTest {
     void escInADialogIsCancelAndTheQueuedRollStays() throws Exception {
         rollWithARollQueued();
         ctrl(KeyCode.S);
-        assertThat(fromFx(() -> saved.dialog().isPresent())).isTrue();
-        onFx(() -> saved.dialog().orElseThrow().nameField().setText("Fireball"));
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isTrue();
+        onFx(() -> saved().dialog().orElseThrow().nameField().setText("Fireball"));
 
         // Typed into the dialog, which has the keyboard while it shows.
         esc();
 
-        assertThat(fromFx(() -> saved.dialog().isPresent())).isFalse();
-        assertThat(fromFx(() -> saved.saved().rolls())).isEmpty();
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isFalse();
+        assertThat(fromFx(() -> saved().saved().rolls())).isEmpty();
         assertThat(queued()).contains("1d8");
     }
 
@@ -315,12 +315,12 @@ class KeyboardMapTest extends HeadlessUiTest {
         rollWithARollQueued();
         selectSavedRoll();
         onFx(() -> robot().keyType(KeyCode.DELETE));
-        assertThat(fromFx(() -> saved.confirmation().isPresent())).isTrue();
+        assertThat(fromFx(() -> saved().confirmation().isPresent())).isTrue();
 
         esc();
 
-        assertThat(fromFx(() -> saved.confirmation().isPresent())).isFalse();
-        assertThat(fromFx(() -> saved.saved().rolls())).hasSize(1);
+        assertThat(fromFx(() -> saved().confirmation().isPresent())).isFalse();
+        assertThat(fromFx(() -> saved().saved().rolls())).hasSize(1);
         assertThat(queued()).contains("1d8");
     }
 
@@ -331,10 +331,10 @@ class KeyboardMapTest extends HeadlessUiTest {
         rollWithARollQueued();
         selectSavedRoll();
         onFx(() -> robot().keyType(KeyCode.F2));
-        assertThat(fromFx(() -> saved.editingIndex())).isZero();
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
 
         esc();
-        assertThat(fromFx(() -> saved.editingIndex())).isEqualTo(-1);
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
         assertThat(queued()).contains("1d8");
 
         esc();
@@ -350,11 +350,11 @@ class KeyboardMapTest extends HeadlessUiTest {
         onFx(() -> robot().keyType(KeyCode.F2));
         // Ctrl+L takes focus back to the box with the edit still open.
         ctrl(KeyCode.L);
-        assertThat(fromFx(() -> saved.editingIndex())).isZero();
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
         assertThat(focusOwner()).isSameAs(ui().expressionBox());
 
         esc();
-        assertThat(fromFx(() -> saved.editingIndex())).isEqualTo(-1);
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
         assertThat(queued()).contains("1d8");
     }
 
@@ -397,8 +397,8 @@ class KeyboardMapTest extends HeadlessUiTest {
         onFx(() -> ui().tabs().getSelectionModel().select(ui().savedTab()));
         pulse(stage.getScene());
         onFx(() -> {
-            saved.list().requestFocus();
-            saved.list().getSelectionModel().select(0);
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
         });
     }
 

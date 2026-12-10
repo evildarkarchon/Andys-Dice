@@ -47,12 +47,12 @@ class HistoryTabTest extends HeadlessUiTest {
     @Test
     void theFirstRunHasNoRollsAndNothingToClear() throws Exception {
         assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
-        assertThat(fromFx(() -> history.emptyText().getText())).isEqualTo(EMPTY_TEXT);
-        assertThat(fromFx(() -> history.emptyText().isVisible())).isTrue();
-        assertThat(fromFx(() -> history.count().getText())).isEqualTo("0 of 100 kept");
-        assertThat(fromFx(() -> history.clearAll().getText())).isEqualTo("Clear all…");
-        assertThat(fromFx(() -> history.clearAll().isDisabled())).isTrue();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().emptyText().getText())).isEqualTo(EMPTY_TEXT);
+        assertThat(fromFx(() -> history().emptyText().isVisible())).isTrue();
+        assertThat(fromFx(() -> history().count().getText())).isEqualTo("0 of 100 kept");
+        assertThat(fromFx(() -> history().clearAll().getText())).isEqualTo("Clear all…");
+        assertThat(fromFx(() -> history().clearAll().isDisabled())).isTrue();
     }
 
     @Test
@@ -60,21 +60,21 @@ class HistoryTabTest extends HeadlessUiTest {
         faces.then(4);
         roll("1d6+2");
         advance(0.2);
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
 
         playToRest();
 
-        List<PastRoll> rolls = fromFx(() -> List.copyOf(history.list().getItems()));
+        List<PastRoll> rolls = fromFx(() -> List.copyOf(history().list().getItems()));
         assertThat(rolls).singleElement().satisfies(roll -> {
             assertThat(roll.expression()).isEqualTo("1d6+2");
             assertThat(roll.total()).isEqualTo(6);
             assertThat(roll.at()).isEqualTo(WALL_CLOCK_START);
             assertThat(roll.savedRollName()).isEmpty();
         });
-        assertThat(fromFx(() -> history.count().getText())).isEqualTo("1 of 100 kept");
-        assertThat(fromFx(() -> history.clearAll().isDisabled())).isFalse();
-        assertThat(fromFx(() -> history.emptyText().isVisible())).isFalse();
-        persistence.flush();
+        assertThat(fromFx(() -> history().count().getText())).isEqualTo("1 of 100 kept");
+        assertThat(fromFx(() -> history().clearAll().isDisabled())).isFalse();
+        assertThat(fromFx(() -> history().emptyText().isVisible())).isFalse();
+        flushPersistence();
         assertThat(historyFile()).isEqualTo("#andysdice history.txt 1\n2026-10-25T12:00:00Z\t1d6+2\t\t4\n");
     }
 
@@ -84,7 +84,7 @@ class HistoryTabTest extends HeadlessUiTest {
         roll("  1D6 + 2 ");
         playToRest();
 
-        assertThat(fromFx(() -> history.list().getItems().getFirst().expression())).isEqualTo("1D6 + 2");
+        assertThat(fromFx(() -> history().list().getItems().getFirst().expression())).isEqualTo("1D6 + 2");
     }
 
     @Test
@@ -97,7 +97,7 @@ class HistoryTabTest extends HeadlessUiTest {
         playToRest();
 
         assertThat(fromFx(() -> rollState().status())).isInstanceOf(RollStatus.Failed.class);
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
         assertThat(dataFolder.resolve(RollHistory.FILE_NAME)).doesNotExist();
     }
 
@@ -112,14 +112,14 @@ class HistoryTabTest extends HeadlessUiTest {
             pressEnterInBox();
         });
         playToRest();
-        assertThat(fromFx(() -> history.list().getItems())).hasSize(1);
+        assertThat(fromFx(() -> history().list().getItems())).hasSize(1);
         assertThat(queuedRoll()).contains("1d8");
 
         onFx(() -> robot().keyType(KeyCode.ESCAPE));
         advance(2);
 
         assertThat(queuedRoll()).isEmpty();
-        assertThat(fromFx(() -> history.list().getItems())).extracting(PastRoll::expression).containsExactly("1d6");
+        assertThat(fromFx(() -> history().list().getItems())).extracting(PastRoll::expression).containsExactly("1d6");
     }
 
     @Test
@@ -133,10 +133,10 @@ class HistoryTabTest extends HeadlessUiTest {
 
         restartApp();
 
-        List<PastRoll> rolls = fromFx(() -> List.copyOf(history.list().getItems()));
+        List<PastRoll> rolls = fromFx(() -> List.copyOf(history().list().getItems()));
         assertThat(rolls).extracting(PastRoll::expression).containsExactly("1d8");
         assertThat(rolls.getFirst().total()).isEqualTo(5);
-        assertThat(fromFx(() -> history.count().getText())).isEqualTo("1 of 100 kept");
+        assertThat(fromFx(() -> history().count().getText())).isEqualTo("1 of 100 kept");
     }
 
     @Test
@@ -201,7 +201,7 @@ class HistoryTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> cells.get(0).getAccessibleText())).isEqualTo("Today at 10:15, 1d4-5, total -4.");
         assertThat(fromFx(() -> cells.get(1).getAccessibleText()))
                 .isEqualTo("Wed 21 Oct at 09:05, 4d6rr1kh3, total 14, from the Saved Roll Stats.");
-        assertThat(fromFx(() -> history.list().getAccessibleText())).isEqualTo("Roll History");
+        assertThat(fromFx(() -> history().list().getAccessibleText())).isEqualTo("Roll History");
     }
 
     @Test
@@ -227,7 +227,7 @@ class HistoryTabTest extends HeadlessUiTest {
         onFx(() -> {});
         playToRest();
 
-        List<PastRoll> rolls = fromFx(() -> List.copyOf(history.list().getItems()));
+        List<PastRoll> rolls = fromFx(() -> List.copyOf(history().list().getItems()));
         assertThat(rolls).extracting(PastRoll::expression).containsExactly("2d6+3", "2d6+3");
         assertThat(rolls.getFirst().total()).isEqualTo(7);
         assertThat(rolls.getFirst().at()).isEqualTo(Instant.parse("2026-10-25T12:05:00Z"));
@@ -245,7 +245,7 @@ class HistoryTabTest extends HeadlessUiTest {
         click(cell, 2);
 
         assertThat(queuedRoll()).contains("1d8");
-        assertThat(fromFx(() -> session.entry().nextChip().getText())).isEqualTo("next: 1d8");
+        assertThat(fromFx(() -> entry().nextChip().getText())).isEqualTo("next: 1d8");
     }
 
     @Test
@@ -255,11 +255,11 @@ class HistoryTabTest extends HeadlessUiTest {
 
         rightClick(older);
 
-        assertThat(fromFx(() -> history.menu().isShowing())).isTrue();
+        assertThat(fromFx(() -> history().menu().isShowing())).isTrue();
         // The Saved tab (#56) is installed with the app, so its Save as a Saved Roll… is on the menu too.
-        assertThat(fromFx(() -> history.menu().getItems())).extracting(MenuItem::getText)
+        assertThat(fromFx(() -> history().menu().getItems())).extracting(MenuItem::getText)
                 .containsExactly("Roll again", "Copy into the box", "Save as a Saved Roll…");
-        assertThat(fromFx(() -> history.list().getSelectionModel().getSelectedItem().expression()))
+        assertThat(fromFx(() -> history().list().getSelectionModel().getSelectedItem().expression()))
                 .isEqualTo("1d4");
 
         onFx(() -> item("Copy into the box").fire());
@@ -270,24 +270,24 @@ class HistoryTabTest extends HeadlessUiTest {
         onFx(() -> item("Roll again").fire());
         onFx(() -> {});
         playToRest();
-        assertThat(fromFx(() -> history.list().getItems().getFirst().expression())).isEqualTo("1d4");
-        assertThat(fromFx(() -> history.list().getItems())).hasSize(3);
+        assertThat(fromFx(() -> history().list().getItems().getFirst().expression())).isEqualTo("1d4");
+        assertThat(fromFx(() -> history().list().getItems())).hasSize(3);
     }
 
     @Test
     void saveAsASavedRollJoinsTheMenuOnceSomethingTakesIt() throws Exception {
         load(line("2026-10-25T09:00:00Z", "1d4+1", "", "1"));
         // The app's Saved tab has taken it already (#56); without a handler the menu offers only the first two.
-        onFx(() -> history.setOnSaveAsSavedRoll(null));
+        onFx(() -> history().setOnSaveAsSavedRoll(null));
         rightClick(cells().getFirst());
-        assertThat(fromFx(() -> history.menu().getItems())).extracting(MenuItem::getText)
+        assertThat(fromFx(() -> history().menu().getItems())).extracting(MenuItem::getText)
                 .containsExactly("Roll again", "Copy into the box");
-        onFx(() -> history.menu().hide());
+        onFx(() -> history().menu().hide());
         List<PastRoll> saved = new ArrayList<>();
-        onFx(() -> history.setOnSaveAsSavedRoll(saved::add));
+        onFx(() -> history().setOnSaveAsSavedRoll(saved::add));
 
         rightClick(cells().getFirst());
-        assertThat(fromFx(() -> history.menu().getItems())).extracting(MenuItem::getText)
+        assertThat(fromFx(() -> history().menu().getItems())).extracting(MenuItem::getText)
                 .containsExactly("Roll again", "Copy into the box", "Save as a Saved Roll…");
         onFx(() -> item("Save as a Saved Roll…").fire());
 
@@ -298,12 +298,12 @@ class HistoryTabTest extends HeadlessUiTest {
     void listKeysMoveCopyRollAndOpenTheMenu() throws Exception {
         load(line("2026-10-25T09:00:00Z", "1d4", "", "1"), line("2026-10-25T10:00:00Z", "1d12", "", "1"));
         onFx(() -> {
-            history.list().requestFocus();
-            history.list().getSelectionModel().select(0);
+            history().list().requestFocus();
+            history().list().getSelectionModel().select(0);
         });
 
         onFx(() -> robot().keyType(KeyCode.DOWN));
-        assertThat(fromFx(() -> history.list().getSelectionModel().getSelectedItem().expression()))
+        assertThat(fromFx(() -> history().list().getSelectionModel().getSelectedItem().expression()))
                 .isEqualTo("1d4");
         onFx(() -> robot().keyType(KeyCode.UP));
         onFx(() -> robot().keyType(KeyCode.DOWN));
@@ -311,35 +311,35 @@ class HistoryTabTest extends HeadlessUiTest {
         onFx(() -> robot().keyType(KeyCode.SPACE));
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("1d4");
         // Copying leaves the focus in the list, so the keys keep working.
-        assertThat(fromFx(() -> history.list().isFocused())).isTrue();
+        assertThat(fromFx(() -> history().list().isFocused())).isTrue();
 
         onFx(() -> robot().keyType(KeyCode.CONTEXT_MENU));
-        assertThat(fromFx(() -> history.menu().isShowing())).isTrue();
-        onFx(() -> history.menu().hide());
+        assertThat(fromFx(() -> history().menu().isShowing())).isTrue();
+        onFx(() -> history().menu().hide());
         onFx(() -> {
             robot().keyPress(KeyCode.SHIFT);
             robot().keyType(KeyCode.F10);
             robot().keyRelease(KeyCode.SHIFT);
         });
-        assertThat(fromFx(() -> history.menu().isShowing())).isTrue();
-        onFx(() -> history.menu().hide());
+        assertThat(fromFx(() -> history().menu().isShowing())).isTrue();
+        onFx(() -> history().menu().hide());
 
         faces.then(2);
-        onFx(() -> history.list().requestFocus());
+        onFx(() -> history().list().requestFocus());
         onFx(() -> robot().keyType(KeyCode.ENTER));
         onFx(() -> {});
         assertThat(fromFx(() -> rollState().underWay())).isTrue();
         playToRest();
-        assertThat(fromFx(() -> history.list().getItems().getFirst().expression())).isEqualTo("1d4");
+        assertThat(fromFx(() -> history().list().getItems().getFirst().expression())).isEqualTo("1d4");
     }
 
     @Test
     void clearAllAsksFirstWithCancelAsTheDefault() throws Exception {
         load(line("2026-10-25T09:00:00Z", "1d4", "", "1"));
 
-        onFx(() -> history.clearAll().fire());
+        onFx(() -> history().clearAll().fire());
 
-        Dialog<ButtonType> dialog = fromFx(() -> history.confirmation().orElseThrow());
+        Dialog<ButtonType> dialog = fromFx(() -> history().confirmation().orElseThrow());
         assertThat(fromFx(dialog::isShowing)).isTrue();
         assertThat(fromFx(dialog::getModality)).isEqualTo(Modality.APPLICATION_MODAL);
         assertThat(fromFx(() -> dialog.getOwner())).isSameAs(stage);
@@ -354,7 +354,7 @@ class HistoryTabTest extends HeadlessUiTest {
         onFx(cancel::fire);
 
         assertThat(fromFx(dialog::isShowing)).isFalse();
-        assertThat(fromFx(() -> history.list().getItems())).hasSize(1);
+        assertThat(fromFx(() -> history().list().getItems())).hasSize(1);
     }
 
     @Test
@@ -363,16 +363,16 @@ class HistoryTabTest extends HeadlessUiTest {
         roll("1d6");
         playToRest();
 
-        onFx(() -> history.clearAll().fire());
-        Dialog<ButtonType> dialog = fromFx(() -> history.confirmation().orElseThrow());
+        onFx(() -> history().clearAll().fire());
+        Dialog<ButtonType> dialog = fromFx(() -> history().confirmation().orElseThrow());
         onFx(() -> button(dialog, ButtonBar.ButtonData.OK_DONE).fire());
 
         assertThat(fromFx(dialog::isShowing)).isFalse();
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
-        assertThat(fromFx(() -> history.emptyText().isVisible())).isTrue();
-        assertThat(fromFx(() -> history.count().getText())).isEqualTo("0 of 100 kept");
-        assertThat(fromFx(() -> history.clearAll().isDisabled())).isTrue();
-        persistence.flush();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().emptyText().isVisible())).isTrue();
+        assertThat(fromFx(() -> history().count().getText())).isEqualTo("0 of 100 kept");
+        assertThat(fromFx(() -> history().clearAll().isDisabled())).isTrue();
+        flushPersistence();
         assertThat(historyFile()).isEqualTo("#andysdice history.txt 1\n");
     }
 
@@ -383,18 +383,18 @@ class HistoryTabTest extends HeadlessUiTest {
             lines[i] = line(Instant.parse("2026-10-24T10:00:00Z").plusSeconds(i).toString(), "1d6", "", "1");
         }
         load(lines);
-        assertThat(fromFx(() -> history.count().getText())).isEqualTo("100 of 100 kept");
+        assertThat(fromFx(() -> history().count().getText())).isEqualTo("100 of 100 kept");
 
         faces.then(6);
         roll("1d6+1");
         playToRest();
 
-        List<PastRoll> rolls = fromFx(() -> List.copyOf(history.list().getItems()));
+        List<PastRoll> rolls = fromFx(() -> List.copyOf(history().list().getItems()));
         assertThat(rolls).hasSize(100);
         assertThat(rolls.getFirst().expression()).isEqualTo("1d6+1");
         assertThat(rolls.getLast().at()).isEqualTo(Instant.parse("2026-10-24T10:00:01Z"));
-        assertThat(fromFx(() -> history.count().getText())).isEqualTo("100 of 100 kept");
-        persistence.flush();
+        assertThat(fromFx(() -> history().count().getText())).isEqualTo("100 of 100 kept");
+        flushPersistence();
         assertThat(historyFile().lines()).hasSize(101);
     }
 
@@ -420,7 +420,7 @@ class HistoryTabTest extends HeadlessUiTest {
     /** The list's filled cells after a pulse, in list order. */
     private List<HistoryCell> cells() throws Exception {
         pulse(stage.getScene());
-        return fromFx(() -> history.list().lookupAll(".history-cell").stream()
+        return fromFx(() -> history().list().lookupAll(".history-cell").stream()
                 .map(HistoryCell.class::cast)
                 .filter(cell -> !cell.isEmpty() && cell.isVisible())
                 .sorted(Comparator.comparingInt(HistoryCell::getIndex))
@@ -459,7 +459,7 @@ class HistoryTabTest extends HeadlessUiTest {
 
     /** The History menu's item with this text. Call it on the JavaFX thread. */
     private MenuItem item(String text) {
-        return history.menu().getItems().stream().filter(item -> text.equals(item.getText())).findFirst()
+        return history().menu().getItems().stream().filter(item -> text.equals(item.getText())).findFirst()
                 .orElseThrow();
     }
 

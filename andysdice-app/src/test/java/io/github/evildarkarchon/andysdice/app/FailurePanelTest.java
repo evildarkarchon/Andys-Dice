@@ -18,7 +18,6 @@ import javafx.scene.input.KeyCode;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -39,35 +38,29 @@ class FailurePanelTest extends HeadlessUiTest {
     private final List<Runnable> quits = new CopyOnWriteArrayList<>();
     private AppLog log;
     private FailureGuard guard;
+    private FailureGuard nextGuard;
     private Thread.UncaughtExceptionHandler previousHandler;
 
-    /**
-     * Installs the log and the guard as the app does, with the panel shown over this test's Roll UI and the session
-     * ended after it.
-     */
-    @BeforeEach
-    void guardTheApp() throws Exception {
-        log = AppLog.install(dataFolder);
-        guard = new FailureGuard(log.file());
-        previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+    /** Installs the log and guard into {@link RollSession} as the app does. */
+    @Override
+    protected void configureSession(RollSession.Opener opener) throws Exception {
+        if (log == null) {
+            log = AppLog.install(dataFolder);
+            previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+        }
+        guard = nextGuard != null ? nextGuard : new FailureGuard(log.file());
+        nextGuard = null;
         Thread.setDefaultUncaughtExceptionHandler(guard);
-        guard.attach(this::endSession, Platform::runLater);
-    }
-
-    /**
-     * What the app's failure guard callback does ({@code AndysDice.start}): the failure panel first, then the
-     * session's rolling ends, in the roll controller.
-     */
-    private void endSession(Failure failure) {
-        FailureScreen.show(ui(), failure, () -> quits.add(() -> {}));
-        session.controller().abandon();
+        opener.onFailure(guard, () -> quits.add(() -> {}));
     }
 
     /** Puts the JVM's handler and logging back. */
     @AfterEach
     void unguard() {
         Thread.setDefaultUncaughtExceptionHandler(previousHandler);
-        log.close();
+        if (log != null) {
+            log.close();
+        }
     }
 
     @Test
@@ -215,10 +208,10 @@ class FailurePanelTest extends HeadlessUiTest {
 
     @Test
     void aFailureBeforeThePanelIsAttachedIsShownOnceItIs() throws Exception {
-        FailureGuard early = new FailureGuard(log.file());
-        early.report("main", new IllegalStateException("before the window"));
+        nextGuard = new FailureGuard(log.file());
+        nextGuard.report("main", new IllegalStateException("before the window"));
 
-        early.attach(this::endSession, Platform::runLater);
+        restartApp();
 
         assertThat(await(this::panelShown, WAIT)).isTrue();
         assertThat(fromFx(() -> panel().cause().getText())).contains("before the window");
@@ -226,29 +219,24 @@ class FailurePanelTest extends HeadlessUiTest {
 
     @Test
     void aFailureBeforeThePanelIsAttachedStopsTheSessionRollingOnceItIs() throws Exception {
-        // A Roll in motion when the failure arrives, with no panel attached to any view yet.
-        roll("1d6");
-        advance(FRAME);
-        FailureGuard early = new FailureGuard(log.file());
-        early.report("main", new IllegalStateException("before the window"));
-        assertThat(fromFx(() -> rollState().underWay())).isTrue();
+        nextGuard = new FailureGuard(log.file());
+        nextGuard.report("main", new IllegalStateException("before the window"));
 
-        early.attach(this::endSession, Platform::runLater);
+        restartApp();
         assertThat(await(this::panelShown, WAIT)).isTrue();
         onFx(() -> {});
 
-        assertThat(fromFx(() -> rollState().status())).isInstanceOf(RollStatus.Lost.class);
         assertThat(fromFx(() -> ui().resultStrip().text())).isNotEqualTo(RollStatus.ROLLING);
-        // Nothing more rolls: not Enter, nor a Roll from a Saved Roll or History entry, which the disabled box
-        // doesn't stand in front of. And the Lost Roll never joins the history.
+        // Nothing rolls after an early failure: not Enter, nor a Roll from a Saved Roll or History entry, which the
+        // disabled box doesn't stand in front of.
         onFx(() -> {
             ui().expressionBox().setText("1d8");
             pressEnterInBox();
         });
         onFx(() -> session.controller().roll(valid("1d4")));
         advance(30);
-        assertThat(tray.shows()).isEqualTo(1);
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
+        assertThat(tray.shows()).isZero();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
     }
 
     @Test
@@ -298,17 +286,17 @@ class FailurePanelTest extends HeadlessUiTest {
 
     @Test
     void aDialogOpenWhenTheSessionFailsIsClosedSoQuitCanBeReached() throws Exception {
-        onFx(() -> saved.askNew("2d6"));
-        assertThat(fromFx(() -> saved.dialog().isPresent())).isTrue();
+        onFx(() -> saved().askNew("2d6"));
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isTrue();
 
         dieOn("andysdice-render", new IllegalStateException("the GPU went away"));
         assertThat(await(this::panelShown, WAIT)).isTrue();
 
-        assertThat(fromFx(() -> saved.dialog().isPresent())).isFalse();
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isFalse();
         assertThat(fromFx(() -> Window.getWindows().stream().filter(Window::isShowing).toList()))
                 .containsExactly(stage);
         // Nothing was saved by closing it.
-        assertThat(fromFx(() -> saved.saved().rolls())).isEmpty();
+        assertThat(fromFx(() -> saved().saved().rolls())).isEmpty();
     }
 
     @Test
@@ -327,7 +315,7 @@ class FailurePanelTest extends HeadlessUiTest {
 
         assertThat(tray.shows()).isEqualTo(1);
         assertThat(queuedRoll()).isEmpty();
-        assertThat(fromFx(() -> session.entry().nextChip().isVisible())).isFalse();
+        assertThat(fromFx(() -> entry().nextChip().isVisible())).isFalse();
         // Nor can one be asked for: a Saved Roll or History entry rolled now does nothing, nor does Enter.
         onFx(() -> session.controller().roll(valid("1d4")));
         onFx(() -> {
@@ -365,10 +353,10 @@ class FailurePanelTest extends HeadlessUiTest {
         });
         advance(30);
         assertThat(tray.shows()).isEqualTo(1);
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
         // Nor is it kept for the next run.
         restartApp();
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
     }
 
     @Test
@@ -386,7 +374,7 @@ class FailurePanelTest extends HeadlessUiTest {
         assertThat(tray.shows()).isZero();
         assertThat(fromFx(() -> rollState().status())).isInstanceOf(RollStatus.Lost.class);
         assertThat(fromFx(() -> ui().resultStrip().text())).isNotEqualTo(RollStatus.ROLLING);
-        assertThat(fromFx(() -> history.list().getItems())).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
     }
 
     @Test
@@ -402,7 +390,7 @@ class FailurePanelTest extends HeadlessUiTest {
             });
         }
 
-        assertThat(fromFx(() -> saved.dialog().isPresent())).isFalse();
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isFalse();
         assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
         assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
     }

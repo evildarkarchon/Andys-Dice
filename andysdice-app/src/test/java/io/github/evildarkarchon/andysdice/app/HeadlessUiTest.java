@@ -1,7 +1,6 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.render.HeadlessPlatform;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -31,35 +30,41 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The one base class of the Roll UI's headless tests (ADR-0011). Each test gets the real app window, opened by
- * {@link MainWindow#open} around the real Layout C {@link RollUi}, wired by the real {@link RollSession} to the real
- * {@code core} pipeline (parser, {@code ThrowPlanner}, evaluator), with three stand-ins:
+ * The one base class of the Roll UI's headless tests (ADR-0011). Each test gets the real app window, assembled through
+ * {@link RollSession#prepare} around the real Layout C {@link RollUi}, wired to the real {@code core} pipeline
+ * (parser, {@code ThrowPlanner}, evaluator), with real multi-adapter stand-ins:
  * <ul>
  *   <li>the fake simulator ({@link ScriptedSimulator}) in place of Jolt, run by {@link HeldPhysics} on the JavaFX
  *       thread as soon as a Roll is submitted (call {@code physics.setHolding(true)} to keep it pre-simulating);</li>
  *   <li>the stand-in tray ({@link StandInTray}) in place of the GL renderer behind the Tray seam, reporting Throw
- *       phases and rest on the injected clock;</li>
+ *       phases, Looks, Quality Presets, and rest on the injected clock;</li>
  *   <li>the injected playback clock ({@link #clock}), which only {@link #advance} moves: tests never sleep and
- *       JavaFX's own pulse never plays a Roll ({@link HandPulses}).</li>
+ *       JavaFX's own pulse never plays a Roll ({@link HandPulses});</li>
+ *   <li>the silent audio sink ({@link SilentAudioSink}), so tests never touch the OS sound device unless overridden
+ *       via {@link #configureSession}.</li>
  * </ul>
  * Face Values come from {@link #faces}: script the ones a test checks ({@code faces.then(1, 4, 5)}) before it
  * rolls; any draw past the script comes from a fixed seed.
  *
- * <p>The persisted state is real too: a {@link Persistence} writer over the test's data folder, with the History
- * tab ({@link #history}) over it, dated by a {@link #wallClock} the test sets. {@link #restartApp} quits and opens
- * the app again on the same folder, as the next run would.
+ * <p>Persisted state, Look, Settings, History, Saved Rolls, sound, and window geometry are all assembled by
+ * {@link RollSession} over {@link #dataFolder}, dated by {@link #wallClock}. Subclasses that seed persisted settings
+ * or Player Files before start-up override {@link #autoOpen()} to return {@code false}, write their fixture files, and
+ * call {@link #openApp()} once; subclasses that customize session options or adapters override
+ * {@link #configureSession(RollSession.Opener)}. {@link #restartApp()} closes the window and session, then opens the
+ * app again on the same folder, wall clock, and Face Value script, as the next run would.
  *
  * <p><b>The headless flags are {@link HeadlessPlatform}'s.</b> This class starts the toolkit through it, once per
  * test JVM, on {@code glass.platform=Headless} and Prism's {@code sw} pipeline, as render's tests do; that render class
  * is the one owner of those flags (ADR-0011). If a JavaFX update breaks or removes the headless platform, delete the
- * two properties there and the same tests run in real windows on the Windows runner. This class also points the data-folder override property
- * ({@value #DATA_FOLDER_PROPERTY}) at a fresh temp folder for every test, so nothing a test persists survives it.
+ * two properties there and the same tests run in real windows on the Windows runner. This class also points the
+ * data-folder override property ({@value #DATA_FOLDER_PROPERTY}) at a fresh temp folder for every test, so nothing a
+ * test persists survives it.
  *
- * <p><b>Threads.</b> JUnit runs on its own thread; everything touching JavaFX goes through {@link #onFx} (or {@link #fromFx} for a result), which runs
- * on the JavaFX Application Thread and waits. Work the app posts with {@code Platform.runLater} (a pre-simulated
- * Roll arriving, for one) runs before the next {@code onFx} block, so successive blocks see it. No GL is used, so
- * these tests run in both CI jobs; a test that needs GL (WalkingSkeletonTest) is {@code gl}-tagged and uses only the
- * static helpers.
+ * <p><b>Threads.</b> JUnit runs on its own thread; everything touching JavaFX goes through {@link #onFx} (or
+ * {@link #fromFx} for a result), which runs on the JavaFX Application Thread and waits. Work the app posts with
+ * {@code Platform.runLater} (a pre-simulated Roll arriving, for one) runs before the next {@code onFx} block, so
+ * successive blocks see it. No GL is used, so these tests run in both CI jobs; a test that needs GL
+ * ({@code WalkingSkeletonTest}) is {@code gl}-tagged and uses only the static helpers.
  */
 abstract class HeadlessUiTest {
 
@@ -103,12 +108,6 @@ abstract class HeadlessUiTest {
      * at the start of every test, in UTC, and moved only by the test.
      */
     protected SettableClock wallClock;
-    /** The persisted files' writer, over {@link #dataFolder}; closed after each test and on {@link #restartApp}. */
-    protected Persistence persistence;
-    /** The History tab (#55), over {@link #persistence} and {@link #wallClock}. */
-    protected HistoryTab history;
-    /** The Saved tab (#56), over {@link #persistence}, its Save as a Saved Roll… on {@link #history}'s menu. */
-    protected SavedTab saved;
 
     /** Where every test's wall clock starts: a Sunday. */
     static final Instant WALL_CLOCK_START = Instant.parse("2026-10-25T12:00:00Z");
@@ -128,54 +127,84 @@ abstract class HeadlessUiTest {
         HeadlessPlatform.start();
     }
 
-    /** Opens the app window with its stand-ins, on a fresh data folder, as a first run sees it. */
-    @BeforeEach
-    final void openApp() throws Exception {
-        previousDataFolder = System.setProperty(DATA_FOLDER_PROPERTY, dataFolder.toString());
-        wallClock = new SettableClock(WALL_CLOCK_START, ZoneOffset.UTC);
-        open();
+    /**
+     * Whether {@link #openApp()} runs automatically before each test. Override to return {@code false} in tests that
+     * seed persisted settings or Player Files before start-up, then call {@link #openApp()} once after writing those
+     * fixtures.
+     *
+     * @return {@code true} by default
+     */
+    protected boolean autoOpen() {
+        return true;
     }
 
     /**
-     * Closes the window and the persisted files' writer, as quitting the app does, then opens the app again on the
-     * same data folder, wall clock and Face Value script, as the next run would: whatever was persisted is loaded
-     * again, and a Roll still under way is lost.
+     * Customizes the {@link RollSession.Opener} after headless defaults have been installed and before
+     * {@link RollSession.Opener#open()} runs. Runs on the JavaFX Application Thread with {@link #clock},
+     * {@link #simulator}, {@link #physics}, {@link #faces}, {@link #pulses}, {@link #tray}, and {@link #stage}
+     * already initialized.
+     *
+     * @param opener the opener to configure
+     * @throws Exception if configuring the session fails
+     */
+    protected void configureSession(RollSession.Opener opener) throws Exception {
+        // Default: headless stand-ins with no extra configuration.
+    }
+
+    /** Sets up the isolated data folder and clocks, and opens the app when {@link #autoOpen()} is {@code true}. */
+    @BeforeEach
+    final void setUpApp() throws Exception {
+        previousDataFolder = System.setProperty(DATA_FOLDER_PROPERTY, dataFolder.toString());
+        wallClock = new SettableClock(WALL_CLOCK_START, ZoneOffset.UTC);
+        faces = new ScriptedRandom().orElse(new SplittableRandom(48));
+        if (autoOpen()) {
+            openApp();
+        }
+    }
+
+    /**
+     * Builds the app's pieces through {@link RollSession#prepare} and opens its window over {@link #dataFolder}.
+     *
+     * @throws Exception if the JavaFX thread failed or timed out
+     */
+    protected final void openApp() throws Exception {
+        if (session != null) {
+            throw new IllegalStateException("App is already open; call restartApp() instead");
+        }
+        clock = new PlaybackClock();
+        simulator = new ScriptedSimulator();
+        physics = new HeldPhysics(simulator);
+        physics.setHolding(false);
+        pulses = new HandPulses();
+        Generators generators = new Generators(faces, new SplittableRandom(7), new SplittableRandom(9));
+        onFx(() -> {
+            tray = new StandInTray(clock);
+            stage = new Stage();
+            RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physics)
+                    .adapters(a -> a.withPulses(pulses)
+                            .withGenerators(generators)
+                            .withWallClock(wallClock)
+                            .withAudio(SilentAudioSink::open));
+            configureSession(opener);
+            session = opener.open();
+            // Tests read the Roll's state as it is published, not by asking the controller.
+            rollState = session.controller().state();
+            session.controller().addStateListener(published -> rollState = published);
+        });
+        // The window's size reaches the scene's layout on a pulse; start every test from that laid-out window.
+        pulse(stage.getScene());
+    }
+
+    /**
+     * Closes the window and session, as quitting the app does, then opens the app again on the same data folder, wall
+     * clock, and Face Value script, as the next run would: whatever was persisted is loaded again, and a Roll still
+     * under way is lost.
      *
      * @throws Exception if the JavaFX thread failed or timed out
      */
     protected final void restartApp() throws Exception {
         close();
-        open();
-    }
-
-    /** Builds the app's pieces and opens its window over {@link #dataFolder}. */
-    private void open() throws Exception {
-        clock = new PlaybackClock();
-        simulator = new ScriptedSimulator();
-        physics = new HeldPhysics(simulator);
-        physics.setHolding(false);
-        if (faces == null) {
-            // Kept across a restart, so a script a test wrote before restarting still applies.
-            faces = new ScriptedRandom().orElse(new SplittableRandom(48));
-        }
-        pulses = new HandPulses();
-        Generators generators = new Generators(faces, new SplittableRandom(7), new SplittableRandom(9));
-        onFx(() -> {
-            tray = new StandInTray(clock);
-            session = new RollSession(clock, pulses, physics, Platform::runLater, generators,
-                    BuiltInTrays.defaultTray(), tray);
-            // Tests read the Roll's state as it is published, not by asking the controller.
-            rollState = session.controller().state();
-            session.controller().addStateListener(published -> rollState = published);
-            // As AndysDice.start does: one writer over the data folder, its Notices behind the bell.
-            persistence = new Persistence(dataFolder, session.notices()::post);
-            history = HistoryTab.install(session.ui(), session.controller(), persistence, wallClock);
-            saved = SavedTab.install(session.ui(), session.controller(), session.entry(), persistence, history);
-            stage = new Stage();
-            MainWindow.open(stage, session.ui());
-        });
-        // The window's size reaches the scene's layout on a pulse; start every test from that laid-out window.
-        pulse(stage.getScene());
+        openApp();
     }
 
     /**
@@ -215,15 +244,19 @@ abstract class HeadlessUiTest {
         }
     }
 
-    /** Closes the window, then the writer, which finishes every queued write first (as AndysDice.stop does). */
+    /** Closes the window, then the session (saving geometry, flushing persistence, and closing sound). */
     private void close() throws Exception {
         try {
             if (stage != null) {
-                onFx(stage::close);
+                Stage toClose = stage;
+                stage = null;
+                onFx(toClose::close);
             }
         } finally {
-            if (persistence != null) {
-                persistence.close();
+            if (session != null) {
+                RollSession toClose = session;
+                session = null;
+                onFx(toClose::close);
             }
         }
     }
@@ -235,6 +268,92 @@ abstract class HeadlessUiTest {
      */
     protected final RollUi ui() {
         return session.ui();
+    }
+
+    /**
+     * Returns the session's Notice service via {@link RollSession#probe()}.
+     *
+     * @return the Notices behind the bell
+     */
+    protected final Notices notices() {
+        return session.probe().notices();
+    }
+
+    /**
+     * Returns the Roll Expression entry wiring via {@link RollSession#probe()}.
+     *
+     * @return the session's RollEntry
+     */
+    protected final RollEntry entry() {
+        return session.probe().entry();
+    }
+
+    /**
+     * Returns the installed History tab via {@link RollSession#probe()}.
+     *
+     * @return the History tab
+     */
+    protected final HistoryTab history() {
+        return session.probe().history();
+    }
+
+    /**
+     * Returns the installed Saved tab via {@link RollSession#probe()}.
+     *
+     * @return the Saved tab
+     */
+    protected final SavedTab saved() {
+        return session.probe().saved();
+    }
+
+    /**
+     * Returns the installed Look tab via {@link RollSession#probe()}.
+     *
+     * @return the Look tab
+     */
+    protected final LookTab look() {
+        return session.probe().look();
+    }
+
+    /**
+     * Returns the installed Quality Preset chooser via {@link RollSession#probe()}.
+     *
+     * @return the Quality Preset chooser
+     */
+    protected final QualityPresetChooser qualityPreset() {
+        return session.probe().qualityPreset();
+    }
+
+    /**
+     * Returns the installed Sound settings section via {@link RollSession#probe()}.
+     *
+     * @return the Sound settings section
+     */
+    protected final SoundSettings soundSettings() {
+        return session.probe().soundSettings();
+    }
+
+    /** Flushes queued persistence writes to disk via {@link RollSession#probe()}. */
+    protected final void flushPersistence() {
+        session.probe().flushPersistence().run();
+    }
+
+    /**
+     * Returns whether the session's sound output is currently muted via {@link RollSession#probe()}.
+     *
+     * @return {@code true} if muted
+     */
+    protected final boolean soundMuted() {
+        return session.probe().soundMuted().getAsBoolean();
+    }
+
+    /**
+     * Returns the session's sound output linear volume (0 to 1) via {@link RollSession#probe()}.
+     *
+     * @return the linear volume
+     */
+    protected final double soundVolume() {
+        return session.probe().soundVolume().getAsDouble();
     }
 
     /**
@@ -266,7 +385,7 @@ abstract class HeadlessUiTest {
      */
     protected final Optional<String> queuedRoll() throws Exception {
         return fromFx(() -> {
-            Label chip = session.entry().nextChip();
+            Label chip = entry().nextChip();
             return chip.isVisible()
                     ? Optional.of(chip.getText().substring(RollEntry.NEXT_PREFIX.length()))
                     : Optional.<String>empty();

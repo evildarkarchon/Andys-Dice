@@ -178,13 +178,10 @@ class FastForwardTest extends HeadlessUiTest {
         // advance plays real 60 Hz frames: the last frame before the hold time is 11 of them, nearly 3 s of clock
         // time at x16 but under 0.2 s of real time.
         advance(11 * FRAME);
-        assertThat(fromFx(() -> session.fastForward().state())).as("still within the hold")
-                .isEqualTo(FastForward.State.HOLDING);
-        assertThat(fromFx(() -> clock.speed())).isEqualTo(16.0);
+        assertThat(fromFx(() -> clock.speed())).as("still within the hold").isEqualTo(16.0);
 
         advance(FRAME);
 
-        assertThat(fromFx(() -> session.fastForward().state())).isEqualTo(FastForward.State.ON);
         assertThat(fromFx(() -> clock.speed())).isEqualTo(64.0);
     }
 

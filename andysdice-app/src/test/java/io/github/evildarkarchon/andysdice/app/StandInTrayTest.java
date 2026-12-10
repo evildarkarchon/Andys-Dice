@@ -86,9 +86,10 @@ class StandInTrayTest extends HeadlessUiTest {
 
     @Test
     void qualityPresetsAreRecordedInOrderWithLatestAccessible() throws Exception {
-        TraySurface surface = tray;
-        assertThat(fromFx(tray::qualityPreset)).isNull();
-        assertThat(fromFx(tray::qualityPresets)).isEmpty();
+        StandInTray fresh = fromFx(() -> new StandInTray(clock));
+        TraySurface surface = fresh;
+        assertThat(fromFx(fresh::qualityPreset)).isNull();
+        assertThat(fromFx(fresh::qualityPresets)).isEmpty();
 
         onFx(() -> {
             surface.setQualityPreset(QualityPreset.MEDIUM);
@@ -96,9 +97,9 @@ class StandInTrayTest extends HeadlessUiTest {
             surface.setQualityPreset(QualityPreset.LOW);
         });
 
-        assertThat(fromFx(tray::qualityPresets))
+        assertThat(fromFx(fresh::qualityPresets))
                 .containsExactly(QualityPreset.MEDIUM, QualityPreset.HIGH, QualityPreset.LOW);
-        assertThat(fromFx(tray::qualityPreset)).isEqualTo(QualityPreset.LOW);
+        assertThat(fromFx(fresh::qualityPreset)).isEqualTo(QualityPreset.LOW);
     }
 
     @Test
