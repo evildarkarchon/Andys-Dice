@@ -56,19 +56,20 @@ final class QualityPresetChooser {
     }
 
     /**
-     * Puts the Quality Preset section in a Roll UI's Settings tab, selects the saved preset (Medium on a first run or
-     * when the saved value is unknown) and applies it once.
+     * Adds the Quality Preset section to the Settings pane, selects the saved preset (Medium on a first run or when
+     * the saved value is unknown) and applies it once.
      *
-     * @param ui the Roll UI
+     * @param pane the Settings tab's pane
      * @param settings the live settings, which the choice is read from and saved to
      * @param apply told the preset at start-up and each time the Player picks another (the renderer's preset and the
      *     render-target cap)
      * @return the chooser
      */
-    static QualityPresetChooser attach(RollUi ui, SettingsStore settings, Consumer<QualityPreset> apply) {
+    static QualityPresetChooser attach(SettingsPane pane, SettingsStore settings, Consumer<QualityPreset> apply) {
+        Objects.requireNonNull(pane, "pane");
         Objects.requireNonNull(settings, "settings");
         Objects.requireNonNull(apply, "apply");
-        QualityPresetChooser chooser = new QualityPresetChooser(SettingsPane.of(ui), settings, apply);
+        QualityPresetChooser chooser = new QualityPresetChooser(pane, settings, apply);
         apply.accept(chooser.selected);
         return chooser;
     }

@@ -124,14 +124,17 @@ public final class AndysDice extends Application {
         RollSession session = skeleton.session();
         GlTray glTray = skeleton.glTray();
         LOG.log(Level.INFO, "Jolt Physics started; OpenGL context: " + glTray.driver() + "; shaders compiled");
+        // The Settings tab (#60, #59): Quality Preset above Sound.
+        SettingsPane settingsPane = SettingsPane.install(session.ui());
         // The Settings tab's Quality Preset (#60): the saved one (Medium at first run) goes to the renderer now, and
         // a new choice is saved and applied at once.
-        QualityPresetChooser.attach(session.ui(), settings, glTray::setQualityPreset);
+        QualityPresetChooser.attach(settingsPane, settings, glTray::setQualityPreset);
         // The Roll History (#55), loaded before the window shows; Rolls are dated by the wall clock in the system
         // time zone as it was at start-up.
-        HistoryTab history = HistoryTab.install(session, persistence, Clock.systemDefaultZone());
+        HistoryTab history = HistoryTab.install(session.ui(), session.controller(), persistence,
+                Clock.systemDefaultZone());
         // The Saved Rolls (#56); History's menu gains Save as a Saved Roll….
-        SavedTab.install(session, persistence, history);
+        SavedTab.install(session.ui(), session.controller(), session.entry(), persistence, history);
         // The Player Files are read once, here (spec §3.3, §3.4): each one skipped is a Notice behind the bell, and
         // the Tray is drawn in the stored look before the window opens.
         session.attachLook(LookCatalogue.load(dataFolder, notices::post), settings);
@@ -144,7 +147,7 @@ public final class AndysDice extends Application {
         // Tray its chain carries (#67), the one it was thrown into.
         Clatter.attach(session.controller(), sound);
         glTray.panTo(sound::setProjection);
-        SoundSettings.attach(session.ui(), settings, sound);
+        SoundSettings.attach(settingsPane, settings, sound);
 
         // Layout C, titled as spec §3.2's first run, at the saved geometry (or the first run's): shown, with focus in
         // the box.

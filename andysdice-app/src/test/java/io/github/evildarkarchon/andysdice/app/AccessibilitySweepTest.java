@@ -60,12 +60,13 @@ class AccessibilitySweepTest extends HeadlessUiTest {
         }
         onFx(() -> {
             settings = new SettingsStore(persistence);
-            QualityPresetChooser.attach(ui(), settings, preset -> {});
+            SettingsPane settingsPane = SettingsPane.install(ui());
+            QualityPresetChooser.attach(settingsPane, settings, preset -> {});
             session.attachLook(LookCatalogue.load(dataFolder, session.notices()::post), settings);
             sound = Clatter.output(clock, new SplittableRandom(5), () -> {
                 throw new SinkException("no device", null);
             }, session.notices());
-            soundSettings = SoundSettings.attach(ui(), settings, sound);
+            soundSettings = SoundSettings.attach(settingsPane, settings, sound);
         });
     }
 

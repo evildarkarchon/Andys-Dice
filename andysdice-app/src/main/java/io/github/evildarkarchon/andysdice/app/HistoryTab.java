@@ -55,7 +55,7 @@ final class HistoryTab {
             + Base64.getEncoder().encodeToString(css().getBytes(StandardCharsets.UTF_8));
 
     private final RollUi ui;
-    private final RollSession session;
+    private final RollController controller;
     private final Persistence persistence;
     private final ListView<PastRoll> list = new ListView<>();
     private final Label emptyText = new Label(EMPTY_TEXT);
@@ -69,11 +69,11 @@ final class HistoryTab {
     private Consumer<PastRoll> onSaveAsSavedRoll;
     private Dialog<ButtonType> confirmation;
 
-    private HistoryTab(RollSession session, Persistence persistence, Clock clock) {
-        this.session = Objects.requireNonNull(session, "session");
+    private HistoryTab(RollUi ui, RollController controller, Persistence persistence, Clock clock) {
+        this.ui = Objects.requireNonNull(ui, "ui");
+        this.controller = Objects.requireNonNull(controller, "controller");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         Objects.requireNonNull(clock, "clock");
-        ui = session.ui();
 
         list.getStyleClass().add("history-list");
         list.setAccessibleText("Roll History");
@@ -125,19 +125,20 @@ final class HistoryTab {
 
     /**
      * Fills the History tab: loads {@code history.txt} (set aside, with a Notice, if it can't be read) and joins each
-     * Roll the session reveals from now on.
+     * Roll the controller reveals from now on.
      *
-     * @param session the Roll UI and its controller; the tab goes in its History tab
+     * @param ui the Roll UI whose History tab receives the list
+     * @param controller the roll controller listened to for revealed Rolls and used to roll again
      * @param persistence where {@code history.txt} is kept
      * @param clock now, for each revealed Roll's instant and for "Today", in the system time zone
      * @return the tab's content and actions
      */
-    static HistoryTab install(RollSession session, Persistence persistence, Clock clock) {
-        HistoryTab tab = new HistoryTab(session, persistence, clock);
+    static HistoryTab install(RollUi ui, RollController controller, Persistence persistence, Clock clock) {
+        HistoryTab tab = new HistoryTab(ui, controller, persistence, clock);
         tab.show(persistence.load(RollHistory.FILE));
         // Once per Rested, at the moment its Roll Result is revealed; later snapshots of the same Roll at rest (its
         // Queued Roll changing, the camera settling in) don't join it again.
-        session.controller().addStateListener(RollState.statusChanges(status -> {
+        controller.addStateListener(RollState.statusChanges(status -> {
             if (status instanceof RollStatus.Rested rested) {
                 tab.join(PastRoll.of(clock.instant(), rested));
             }
@@ -182,7 +183,7 @@ final class HistoryTab {
     void rollAgain(PastRoll roll) {
         copy(roll);
         // Every PastRoll's expression parses (checked when it was made), so it is handed on parsed.
-        session.controller().roll(roll.parsed());
+        controller.roll(roll.parsed());
         ui.focusBox();
         ui.expressionBox().selectAll();
     }

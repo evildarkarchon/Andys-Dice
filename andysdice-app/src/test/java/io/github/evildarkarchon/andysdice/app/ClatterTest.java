@@ -42,6 +42,7 @@ class ClatterTest extends HeadlessUiTest {
     private Persistence persistence;
     private SettingsStore settings;
     private SoundOutput output;
+    private SettingsPane settingsPane;
     private SoundSettings controls;
     /** Every impact the mixer has started, as the audio thread renders it. */
     private final List<Impact> impacts = new CopyOnWriteArrayList<>();
@@ -122,7 +123,8 @@ class ClatterTest extends HeadlessUiTest {
                         }
                     });
             Clatter.attach(session.controller(), output);
-            controls = SoundSettings.attach(ui(), settings, output);
+            settingsPane = SettingsPane.install(ui());
+            controls = SoundSettings.attach(settingsPane, settings, output);
         });
         assertThat(await(() -> opener.attempts.get() == 1, Duration.ofSeconds(10))).isTrue();
     }
@@ -305,7 +307,7 @@ class ClatterTest extends HeadlessUiTest {
     void theSettingsTabHasMuteAndVolumeUnmutedAtSeventyPercentByDefault() throws Exception {
         startSound();
 
-        assertThat(fromFx(() -> SettingsPane.of(ui()).getChildren())).contains(controls.node());
+        assertThat(fromFx(() -> settingsPane.getChildren())).contains(controls.node());
         assertThat(fromFx(() -> controls.node().getChildren())).contains(controls.mute());
         assertThat(fromFx(() -> ((Label) controls.node().getChildren().getFirst()).getText())).isEqualTo("Sound");
         assertThat(fromFx(() -> controls.mute().isSelected())).isFalse();
