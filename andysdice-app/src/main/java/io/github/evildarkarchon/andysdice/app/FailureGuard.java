@@ -146,6 +146,10 @@ final class FailureGuard implements Thread.UncaughtExceptionHandler {
      * Wraps the physics worker so a pre-simulation job that throws is reported. The worker's future captures the
      * exception, so its thread never dies of it, but a broken pre-simulation still ends the session.
      *
+     * <p>The returned future completes only after the failure has been reported, so any listener attached to it (such
+     * as {@link RollController}'s completion callback on the JavaFX thread) runs after the failure guard's own
+     * callback rather than racing ahead of it.
+     *
      * @param jobs the physics worker's jobs
      * @return the same jobs, each failure also reported under {@value #PHYSICS_THREAD}
      */
@@ -153,8 +157,11 @@ final class FailureGuard implements Thread.UncaughtExceptionHandler {
         Objects.requireNonNull(jobs, "jobs");
         return job -> {
             CompletableFuture<RollPlan> planned = jobs.submit(job);
-            watch(PHYSICS_THREAD, planned);
-            return planned;
+            return planned.whenComplete((ignored, error) -> {
+                if (error != null) {
+                    report(PHYSICS_THREAD, error);
+                }
+            });
         };
     }
 
