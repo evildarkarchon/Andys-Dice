@@ -50,20 +50,20 @@ class SavedTabTest extends HeadlessUiTest {
     void theFirstRunHasNoSavedRolls() throws Exception {
         showSavedTab();
 
-        assertThat(fromFx(() -> saved.list().getItems())).isEmpty();
-        assertThat(fromFx(() -> saved.emptyText().getText())).isEqualTo(EMPTY_TEXT);
-        assertThat(fromFx(() -> saved.emptyText().isVisible())).isTrue();
-        assertThat(fromFx(() -> saved.newButton().getText())).isEqualTo("+ New Saved Roll");
-        assertThat(fromFx(() -> saved.list().getAccessibleText())).isEqualTo("Saved Rolls");
+        assertThat(fromFx(() -> saved().list().getItems())).isEmpty();
+        assertThat(fromFx(() -> saved().emptyText().getText())).isEqualTo(EMPTY_TEXT);
+        assertThat(fromFx(() -> saved().emptyText().isVisible())).isTrue();
+        assertThat(fromFx(() -> saved().newButton().getText())).isEqualTo("+ New Saved Roll");
+        assertThat(fromFx(() -> saved().list().getAccessibleText())).isEqualTo("Saved Rolls");
     }
 
     @Test
     void newSavedRollOpensADialogPreFilledFromTheBox() throws Exception {
         onFx(() -> ui().expressionBox().setText(" 8d6 "));
 
-        onFx(() -> saved.newButton().fire());
+        onFx(() -> saved().newButton().fire());
 
-        SavedRollDialog dialog = fromFx(() -> saved.dialog().orElseThrow());
+        SavedRollDialog dialog = fromFx(() -> saved().dialog().orElseThrow());
         assertThat(fromFx(() -> dialog.dialog().isShowing())).isTrue();
         assertThat(fromFx(() -> dialog.dialog().getModality())).isEqualTo(Modality.APPLICATION_MODAL);
         assertThat(fromFx(() -> dialog.dialog().getOwner())).isSameAs(stage);
@@ -81,8 +81,8 @@ class SavedTabTest extends HeadlessUiTest {
         });
 
         assertThat(fromFx(() -> dialog.dialog().isShowing())).isFalse();
-        assertThat(fromFx(() -> List.copyOf(saved.saved().rolls()))).containsExactly(new SavedRoll("Fireball", "8d6"));
-        persistence.flush();
+        assertThat(fromFx(() -> List.copyOf(saved().saved().rolls()))).containsExactly(new SavedRoll("Fireball", "8d6"));
+        flushPersistence();
         assertThat(savedFile()).isEqualTo("#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
     }
 
@@ -99,13 +99,13 @@ class SavedTabTest extends HeadlessUiTest {
             robot().keyRelease(KeyCode.CONTROL);
         });
 
-        SavedRollDialog dialog = fromFx(() -> saved.dialog().orElseThrow());
+        SavedRollDialog dialog = fromFx(() -> saved().dialog().orElseThrow());
         assertThat(fromFx(() -> dialog.expressionField().getText())).isEqualTo("1d20+7");
         // Ctrl+S isn't typed into the box.
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("1d20+7");
         onFx(() -> dialog.cancelButton().fire());
         assertThat(fromFx(() -> dialog.dialog().isShowing())).isFalse();
-        assertThat(fromFx(() -> saved.saved().rolls())).isEmpty();
+        assertThat(fromFx(() -> saved().saved().rolls())).isEmpty();
     }
 
     @Test
@@ -117,15 +117,15 @@ class SavedTabTest extends HeadlessUiTest {
         restartApp();
 
         assertThat(names(cells())).containsExactly("Fireball", "Longsword attack", "Stats");
-        assertThat(fromFx(() -> saved.emptyText().isVisible())).isFalse();
+        assertThat(fromFx(() -> saved().emptyText().isVisible())).isFalse();
     }
 
     @Test
     void aBadNameIsRefusedWithItsMessageAndTheDialogStaysOpen() throws Exception {
         create("Fireball", "8d6");
         onFx(() -> ui().expressionBox().setText("10d6"));
-        onFx(() -> saved.newButton().fire());
-        SavedRollDialog dialog = fromFx(() -> saved.dialog().orElseThrow());
+        onFx(() -> saved().newButton().fire());
+        SavedRollDialog dialog = fromFx(() -> saved().dialog().orElseThrow());
 
         onFx(() -> {
             dialog.nameField().setText("FIREBALL");
@@ -136,15 +136,15 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> dialog.error().getText())).isEqualTo("There's already a Saved Roll called \"Fireball\".");
         assertThat(fromFx(() -> dialog.error().isVisible())).isTrue();
         assertThat(fromFx(() -> dialog.nameField().isFocused())).isTrue();
-        assertThat(fromFx(() -> saved.saved().rolls())).hasSize(1);
+        assertThat(fromFx(() -> saved().saved().rolls())).hasSize(1);
         onFx(() -> dialog.cancelButton().fire());
     }
 
     @Test
     void anExpressionThatDoesntParseIsRefusedSelectingItsSpan() throws Exception {
         onFx(() -> ui().expressionBox().setText("2d6+1d7"));
-        onFx(() -> saved.newButton().fire());
-        SavedRollDialog dialog = fromFx(() -> saved.dialog().orElseThrow());
+        onFx(() -> saved().newButton().fire());
+        SavedRollDialog dialog = fromFx(() -> saved().dialog().orElseThrow());
 
         onFx(() -> {
             dialog.nameField().setText("Odd");
@@ -155,7 +155,7 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> dialog.error().getText())).startsWith("`d7` is not a Die Kind");
         assertThat(fromFx(() -> dialog.expressionField().isFocused())).isTrue();
         assertThat(fromFx(() -> dialog.expressionField().getSelectedText())).isEqualTo("d7");
-        assertThat(fromFx(() -> saved.saved().rolls())).isEmpty();
+        assertThat(fromFx(() -> saved().saved().rolls())).isEmpty();
         onFx(() -> dialog.cancelButton().fire());
     }
 
@@ -170,19 +170,19 @@ class SavedTabTest extends HeadlessUiTest {
             cell.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
                     screen.getMinX() + 10, screen.getMinY() + 10, false, null));
         });
-        assertThat(fromFx(() -> history.menu().getItems())).extracting(MenuItem::getText)
+        assertThat(fromFx(() -> history().menu().getItems())).extracting(MenuItem::getText)
                 .containsExactly("Roll again", "Copy into the box", "Save as a Saved Roll…");
         onFx(() -> ui().expressionBox().setText("something else"));
 
-        onFx(() -> history.menu().getItems().get(2).fire());
+        onFx(() -> history().menu().getItems().get(2).fire());
 
-        SavedRollDialog dialog = fromFx(() -> saved.dialog().orElseThrow());
+        SavedRollDialog dialog = fromFx(() -> saved().dialog().orElseThrow());
         assertThat(fromFx(() -> dialog.expressionField().getText())).isEqualTo("1d6+2");
         onFx(() -> {
             dialog.nameField().setText("Dagger");
             dialog.saveButton().fire();
         });
-        assertThat(fromFx(() -> List.copyOf(saved.saved().rolls()))).containsExactly(new SavedRoll("Dagger", "1d6+2"));
+        assertThat(fromFx(() -> List.copyOf(saved().saved().rolls()))).containsExactly(new SavedRoll("Dagger", "1d6+2"));
     }
 
     @Test
@@ -193,8 +193,8 @@ class SavedTabTest extends HeadlessUiTest {
         }
         load(body.toString());
         onFx(() -> ui().expressionBox().setText("1d8"));
-        onFx(() -> saved.newButton().fire());
-        SavedRollDialog dialog = fromFx(() -> saved.dialog().orElseThrow());
+        onFx(() -> saved().newButton().fire());
+        SavedRollDialog dialog = fromFx(() -> saved().dialog().orElseThrow());
 
         onFx(() -> {
             dialog.nameField().setText("One more");
@@ -204,7 +204,7 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> dialog.dialog().isShowing())).isTrue();
         assertThat(fromFx(() -> dialog.error().getText()))
                 .isEqualTo("There are already 100 Saved Rolls, the most kept. Delete one to save another.");
-        assertThat(fromFx(() -> saved.saved().rolls())).hasSize(100);
+        assertThat(fromFx(() -> saved().saved().rolls())).hasSize(100);
         onFx(() -> dialog.cancelButton().fire());
     }
 
@@ -234,7 +234,7 @@ class SavedTabTest extends HeadlessUiTest {
 
         assertThat(fromFx(() -> ((RollStatus.Rested) rollState().status()).savedRollName())).contains("Fireball");
         assertThat(fromFx(() -> ui().resultStrip().details().getText())).startsWith("Fireball");
-        List<PastRoll> rolls = fromFx(() -> List.copyOf(history.list().getItems()));
+        List<PastRoll> rolls = fromFx(() -> List.copyOf(history().list().getItems()));
         assertThat(rolls).singleElement().satisfies(roll -> {
             assertThat(roll.expression()).isEqualTo("2d6+3");
             assertThat(roll.savedRollName()).contains("Fireball");
@@ -259,7 +259,7 @@ class SavedTabTest extends HeadlessUiTest {
         advance(RollController.BEAT_SECONDS + 0.1);
         onFx(() -> {});
         playToRest();
-        List<PastRoll> rolls = fromFx(() -> List.copyOf(history.list().getItems()));
+        List<PastRoll> rolls = fromFx(() -> List.copyOf(history().list().getItems()));
         assertThat(rolls).extracting(PastRoll::expression).containsExactly("8d6", "3d6");
         assertThat(rolls).extracting(PastRoll::savedRollName).containsExactly(Optional.of("Fireball"),
                 Optional.empty());
@@ -273,7 +273,7 @@ class SavedTabTest extends HeadlessUiTest {
         roll("1d6");
         playToRest();
 
-        assertThat(fromFx(() -> history.list().getItems().getFirst().savedRollName())).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).isEmpty();
     }
 
     @Test
@@ -281,22 +281,22 @@ class SavedTabTest extends HeadlessUiTest {
         load("Fireball\t8d6\nDagger\t1d4+2\n");
         cells();
         onFx(() -> {
-            saved.list().requestFocus();
-            saved.list().getSelectionModel().select(0);
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
         });
 
         onFx(() -> robot().keyType(KeyCode.DOWN));
-        assertThat(fromFx(() -> saved.list().getSelectionModel().getSelectedItem().name())).isEqualTo("Dagger");
+        assertThat(fromFx(() -> saved().list().getSelectionModel().getSelectedItem().name())).isEqualTo("Dagger");
         onFx(() -> robot().keyType(KeyCode.SPACE));
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("1d4+2");
-        assertThat(fromFx(() -> saved.list().isFocused())).isTrue();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
 
         faces.then(3);
         onFx(() -> robot().keyType(KeyCode.ENTER));
         onFx(() -> {});
         assertThat(fromFx(() -> rollState().underWay())).isTrue();
         playToRest();
-        assertThat(fromFx(() -> history.list().getItems().getFirst().savedRollName())).contains("Dagger");
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
     }
 
     // --- reordering ---
@@ -315,13 +315,13 @@ class SavedTabTest extends HeadlessUiTest {
         onFx(() -> first.downButton().fire());
 
         assertThat(names(cells())).containsExactly("Stats", "Fireball", "Dagger");
-        assertThat(fromFx(() -> saved.list().getSelectionModel().getSelectedItem().name())).isEqualTo("Fireball");
+        assertThat(fromFx(() -> saved().list().getSelectionModel().getSelectedItem().name())).isEqualTo("Fireball");
         // A mouse click on a button is the button's alone: it doesn't also copy the row into the box.
         SavedCell top = cells().getFirst();
         onFx(() -> top.downButton().fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 5, 5, 0, 0,
                 MouseButton.PRIMARY, 1, false, false, false, false, false, false, false, false, false, true, null)));
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEmpty();
-        persistence.flush();
+        flushPersistence();
         assertThat(savedFile()).isEqualTo("#andysdice saved-rolls.txt 1\nStats\t4d6rr1kh3\nFireball\t8d6\n"
                 + "Dagger\t1d4+2\n");
         restartApp();
@@ -333,8 +333,8 @@ class SavedTabTest extends HeadlessUiTest {
         load("Fireball\t8d6\nDagger\t1d4+2\nStats\t4d6rr1kh3\n");
         cells();
         onFx(() -> {
-            saved.list().requestFocus();
-            saved.list().getSelectionModel().select(0);
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
         });
 
         onFx(() -> {
@@ -345,10 +345,10 @@ class SavedTabTest extends HeadlessUiTest {
         });
 
         assertThat(names(cells())).containsExactly("Dagger", "Stats", "Fireball");
-        assertThat(fromFx(() -> saved.list().getSelectionModel().getSelectedIndex())).isEqualTo(2);
+        assertThat(fromFx(() -> saved().list().getSelectionModel().getSelectedIndex())).isEqualTo(2);
 
         onFx(() -> {
-            saved.list().requestFocus();
+            saved().list().requestFocus();
             robot().keyPress(KeyCode.ALT);
             robot().keyType(KeyCode.UP);
             robot().keyRelease(KeyCode.ALT);
@@ -376,12 +376,12 @@ class SavedTabTest extends HeadlessUiTest {
             editing.saveButton().fire();
         });
 
-        assertThat(fromFx(() -> List.copyOf(saved.saved().rolls()))).containsExactly(
+        assertThat(fromFx(() -> List.copyOf(saved().saved().rolls()))).containsExactly(
                 new SavedRoll("Big fireball", "10d6"), new SavedRoll("Dagger", "1d4+2"));
-        assertThat(fromFx(() -> saved.editingIndex())).isEqualTo(-1);
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
         assertThat(names(cells())).containsExactly("Big fireball", "Dagger");
-        assertThat(fromFx(() -> saved.list().isFocused())).isTrue();
-        persistence.flush();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        flushPersistence();
         assertThat(savedFile()).isEqualTo("#andysdice saved-rolls.txt 1\nBig fireball\t10d6\nDagger\t1d4+2\n");
     }
 
@@ -390,8 +390,8 @@ class SavedTabTest extends HeadlessUiTest {
         load("Fireball\t8d6\nDagger\t1d4+2\n");
         cells();
         onFx(() -> {
-            saved.list().requestFocus();
-            saved.list().getSelectionModel().select(1);
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(1);
         });
 
         onFx(() -> robot().keyType(KeyCode.F2));
@@ -402,7 +402,7 @@ class SavedTabTest extends HeadlessUiTest {
             editing.expressionField().requestFocus();
             robot().keyType(KeyCode.ENTER);
         });
-        assertThat(fromFx(() -> saved.saved().rolls().get(1))).isEqualTo(new SavedRoll("Dagger", "1d4+3"));
+        assertThat(fromFx(() -> saved().saved().rolls().get(1))).isEqualTo(new SavedRoll("Dagger", "1d4+3"));
         // Enter saved the edit; it didn't also roll.
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
 
@@ -411,17 +411,17 @@ class SavedTabTest extends HeadlessUiTest {
         advance(0.2);
         onFx(() -> session.controller().roll(valid("1d8")));
         onFx(() -> {
-            saved.list().requestFocus();
+            saved().list().requestFocus();
             robot().keyType(KeyCode.F2);
         });
         SavedCell again = editingCell();
         onFx(() -> again.nameField().setText("Knife"));
         onFx(() -> robot().keyType(KeyCode.ESCAPE));
 
-        assertThat(fromFx(() -> saved.editingIndex())).isEqualTo(-1);
-        assertThat(fromFx(() -> saved.saved().rolls().get(1).name())).isEqualTo("Dagger");
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
+        assertThat(fromFx(() -> saved().saved().rolls().get(1).name())).isEqualTo("Dagger");
         assertThat(queuedRoll()).contains("1d8");
-        assertThat(fromFx(() -> saved.list().isFocused())).isTrue();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
     }
 
     @Test
@@ -448,8 +448,8 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> editing.editError().getText())).startsWith("`d7` is not a Die Kind");
         assertThat(fromFx(() -> editing.expressionField().isFocused())).isTrue();
         assertThat(fromFx(() -> editing.expressionField().getSelectedText())).isEqualTo("d7");
-        assertThat(fromFx(() -> saved.editingIndex())).isEqualTo(1);
-        assertThat(fromFx(() -> saved.saved().rolls().get(1))).isEqualTo(new SavedRoll("Dagger", "1d4+2"));
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(1);
+        assertThat(fromFx(() -> saved().saved().rolls().get(1))).isEqualTo(new SavedRoll("Dagger", "1d4+2"));
         onFx(() -> editing.cancelButton().fire());
     }
 
@@ -462,7 +462,7 @@ class SavedTabTest extends HeadlessUiTest {
         SavedCell first = cells().getFirst();
         onFx(() -> first.deleteButton().fire());
 
-        Dialog<ButtonType> dialog = fromFx(() -> saved.confirmation().orElseThrow());
+        Dialog<ButtonType> dialog = fromFx(() -> saved().confirmation().orElseThrow());
         assertThat(fromFx(dialog::getModality)).isEqualTo(Modality.APPLICATION_MODAL);
         assertThat(fromFx(() -> dialog.getOwner())).isSameAs(stage);
         assertThat(fromFx(dialog::getContentText)).contains("Fireball");
@@ -474,14 +474,14 @@ class SavedTabTest extends HeadlessUiTest {
 
         onFx(cancel::fire);
         assertThat(fromFx(dialog::isShowing)).isFalse();
-        assertThat(fromFx(() -> saved.saved().rolls())).hasSize(2);
+        assertThat(fromFx(() -> saved().saved().rolls())).hasSize(2);
 
         SavedCell remaining = cells().getFirst();
         onFx(() -> remaining.deleteButton().fire());
-        onFx(() -> button(saved.confirmation().orElseThrow(), ButtonBar.ButtonData.OK_DONE).fire());
+        onFx(() -> button(saved().confirmation().orElseThrow(), ButtonBar.ButtonData.OK_DONE).fire());
 
         assertThat(names(cells())).containsExactly("Dagger");
-        persistence.flush();
+        flushPersistence();
         assertThat(savedFile()).isEqualTo("#andysdice saved-rolls.txt 1\nDagger\t1d4+2\n");
     }
 
@@ -490,22 +490,22 @@ class SavedTabTest extends HeadlessUiTest {
         load("Fireball\t8d6\nDagger\t1d4+2\n");
         cells();
         onFx(() -> {
-            saved.list().requestFocus();
-            saved.list().getSelectionModel().select(1);
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(1);
         });
 
         onFx(() -> robot().keyType(KeyCode.DELETE));
 
-        Dialog<ButtonType> dialog = fromFx(() -> saved.confirmation().orElseThrow());
+        Dialog<ButtonType> dialog = fromFx(() -> saved().confirmation().orElseThrow());
         assertThat(fromFx(dialog::getContentText)).contains("Dagger");
         onFx(() -> button(dialog, ButtonBar.ButtonData.OK_DONE).fire());
         assertThat(names(cells())).containsExactly("Fireball");
-        assertThat(fromFx(() -> saved.emptyText().isVisible())).isFalse();
+        assertThat(fromFx(() -> saved().emptyText().isVisible())).isFalse();
 
         SavedCell first = cells().getFirst();
         onFx(() -> first.deleteButton().fire());
-        onFx(() -> button(saved.confirmation().orElseThrow(), ButtonBar.ButtonData.OK_DONE).fire());
-        assertThat(fromFx(() -> saved.emptyText().isVisible())).isTrue();
+        onFx(() -> button(saved().confirmation().orElseThrow(), ButtonBar.ButtonData.OK_DONE).fire());
+        assertThat(fromFx(() -> saved().emptyText().isVisible())).isTrue();
     }
 
     // --- one that no longer parses ---
@@ -539,7 +539,7 @@ class SavedTabTest extends HeadlessUiTest {
         click(fixed, 2);
         onFx(() -> {});
         playToRest();
-        assertThat(fromFx(() -> history.list().getItems().getFirst().total())).isEqualTo(5);
+        assertThat(fromFx(() -> history().list().getItems().getFirst().total())).isEqualTo(5);
     }
 
     // --- accessibility ---
@@ -554,7 +554,7 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> cell.upButton().getAccessibleText())).isEqualTo("Move Saved Roll Fireball up");
         assertThat(fromFx(() -> cell.downButton().getAccessibleText())).isEqualTo("Move Saved Roll Fireball down");
         assertThat(fromFx(cell::getAccessibleText)).isEqualTo("Fireball, 8d6.");
-        assertThat(fromFx(() -> saved.newButton().getAccessibleText())).isEqualTo("New Saved Roll");
+        assertThat(fromFx(() -> saved().newButton().getAccessibleText())).isEqualTo("New Saved Roll");
         // Every icon is code-drawn: none of the buttons carries text.
         assertThat(fromFx(() -> cell.deleteButton().getText())).isNullOrEmpty();
         assertThat(fromFx(() -> cell.deleteButton().getGraphic())).isInstanceOf(javafx.scene.shape.SVGPath.class);
@@ -576,9 +576,9 @@ class SavedTabTest extends HeadlessUiTest {
     /** Makes a Saved Roll through + New Saved Roll, as the Player does. */
     private void create(String name, String expression) throws Exception {
         onFx(() -> ui().expressionBox().setText(expression));
-        onFx(() -> saved.newButton().fire());
+        onFx(() -> saved().newButton().fire());
         onFx(() -> {
-            SavedRollDialog dialog = saved.dialog().orElseThrow();
+            SavedRollDialog dialog = saved().dialog().orElseThrow();
             dialog.nameField().setText(name);
             dialog.saveButton().fire();
         });
@@ -603,7 +603,7 @@ class SavedTabTest extends HeadlessUiTest {
     /** The Saved tab's filled cells after a pulse, in list order; selects the tab first so its list is laid out. */
     private List<SavedCell> cells() throws Exception {
         showSavedTab();
-        return fromFx(() -> saved.list().lookupAll("." + SavedCell.STYLE_CLASS).stream()
+        return fromFx(() -> saved().list().lookupAll("." + SavedCell.STYLE_CLASS).stream()
                 .map(SavedCell.class::cast)
                 .filter(cell -> !cell.isEmpty() && cell.isVisible())
                 .sorted(Comparator.comparingInt(SavedCell::getIndex))
@@ -612,7 +612,7 @@ class SavedTabTest extends HeadlessUiTest {
 
     private List<HistoryCell> historyCells() throws Exception {
         pulse(stage.getScene());
-        return fromFx(() -> history.list().lookupAll(".history-cell").stream()
+        return fromFx(() -> history().list().lookupAll(".history-cell").stream()
                 .map(HistoryCell.class::cast)
                 .filter(cell -> !cell.isEmpty() && cell.isVisible())
                 .sorted(Comparator.comparingInt(HistoryCell::getIndex))

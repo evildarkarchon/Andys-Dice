@@ -1,6 +1,7 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
+import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.DiceScene;
 import io.github.evildarkarchon.andysdice.render.FrameView;
@@ -53,22 +54,23 @@ final class GlTray implements TraySurface, AutoCloseable {
     private ChainPlayback showing;
     // Null until panTo: then told each camera the Tray is drawn from, for panning (#59).
     private Consumer<? super CameraPanning> panning;
-    // Set by attachGestures: a second attach would stack a second set of handlers on the view.
-    private boolean gesturesAttached;
+    // Null until attachSession: routes Tray-originated Notices (SlowGpuWatch) and guards single attachment.
+    private volatile Consumer<Notice> notices;
 
     /** The Throw of a chain in motion at a frame, as the slow-GPU watch tells Throws apart (by chain identity). */
     private record ThrowInMotion(ChainPlayback chain, int throwIndex) {}
 
     private GlTray(RenderThread renderer, DiceScene scene, FrameView view, TrayCamera camera,
-            RenderTargetCap.Capping capping, Notices notices) {
+            RenderTargetCap.Capping capping) {
         this.renderer = renderer;
         this.scene = scene;
         this.view = view;
         this.camera = camera;
         this.capping = capping;
         // Every frame's GPU time, measured on the render thread, judged per Throw (ADR-0014). It never changes the
-        // preset; it only reads it to suggest the one below.
-        this.slowGpu = new SlowGpuWatch(notices::post, () -> quality);
+        // preset; it only reads it to suggest the one below. Safe before attachSession: no Roll can be submitted
+        // until a session attaches.
+        this.slowGpu = new SlowGpuWatch(this::postNotice, () -> quality);
         renderer.setOnGpuTime(slowGpu::frame);
         // Every framing fits the view's shape.
         view.widthProperty().addListener((property, was, now) -> fitAspect());
@@ -77,26 +79,22 @@ final class GlTray implements TraySurface, AutoCloseable {
 
     /**
      * Starts the GL context on the render thread, eagerly, so no OpenGL 3.3 fails here, at start-up, and draws the
-     * first-run Tray, empty, in the starting look.
+     * first-run Tray, empty, in the default look ({@link BuiltInTrays#defaultTray()}, {@link LightRig#DEFAULT}, and
+     * {@link QualityPreset#DEFAULT}) before the Look and Settings tabs apply the Player's saved choices.
      *
      * @param clock the playback clock the settle-in camera eases on
      * @param failures told of the render thread's death, which is also how a lost GL context ends the session
      *     (spec §3.2 "Runtime failure")
-     * @param notices where the slow-GPU watch posts its Notice
-     * @param tray the Tray the scene starts with, before the Look tab (#57) shows the Player's choice
-     * @param lightRig the Light Rig the scene starts with, before the Look tab shows the Player's choice
      * @return the running GL Tray
      * @throws io.github.evildarkarchon.andysdice.render.GlUnavailableException if there is no OpenGL 3.3 core
      */
-    static GlTray start(PlaybackClock clock, FailureGuard failures, Notices notices, Tray tray, LightRig lightRig) {
+    static GlTray start(PlaybackClock clock, FailureGuard failures) {
         Objects.requireNonNull(clock, "clock");
         Objects.requireNonNull(failures, "failures");
-        Objects.requireNonNull(notices, "notices");
-        Objects.requireNonNull(tray, "tray");
-        Objects.requireNonNull(lightRig, "lightRig");
+        Tray tray = BuiltInTrays.defaultTray();
         DiceScene scene = new DiceScene();
         scene.setTray(tray);
-        scene.setLightRig(lightRig);
+        scene.setLightRig(LightRig.DEFAULT);
         // The default until the Settings tab applies the Player's saved preset (#60).
         scene.setQualityPreset(QualityPreset.DEFAULT);
         // Reduced motion follows the system (spec §3.2), read as each pose is worked out, so a change applies at once.
@@ -112,7 +110,7 @@ final class GlTray implements TraySurface, AutoCloseable {
         view.setOnTargetSizeChanged(capping);
         // The first-run Tray is empty; draw it once so the view isn't blank until the first Roll.
         renderer.requestFrame();
-        return new GlTray(renderer, scene, view, camera, capping, notices);
+        return new GlTray(renderer, scene, view, camera, capping);
     }
 
     @Override
@@ -160,19 +158,22 @@ final class GlTray implements TraySurface, AutoCloseable {
     }
 
     /**
-     * Lets the Player orbit and zoom the camera from the Tray at any time, and reset it with a double-click while
-     * the Tray is resting. Called once, by whoever knows when a Roll is under way: the GL Tray is started before the
-     * Roll session that drives it, so it can't ask the session itself.
+     * Attaches the Roll session once: lets the Player orbit and zoom the camera from the Tray at any time and reset
+     * it with a double-click while {@code resting} holds, and routes {@link SlowGpuWatch} Notices to {@code notices}.
      *
      * @param resting tells whether no Roll is under way, when a double-click may reset the camera
-     * @throws IllegalStateException if the gestures were already attached; they are attached once
+     * @param notices where the slow-GPU watch posts its Notice
+     * @throws NullPointerException if {@code resting} or {@code notices} is null
+     * @throws IllegalStateException if a session was already attached; it is attached once
      */
-    void attachGestures(BooleanSupplier resting) {
+    @Override
+    public void attachSession(BooleanSupplier resting, Consumer<Notice> notices) {
         Objects.requireNonNull(resting, "resting");
-        if (gesturesAttached) {
-            throw new IllegalStateException("the GL Tray already has its camera gestures");
+        Objects.requireNonNull(notices, "notices");
+        if (this.notices != null) {
+            throw new IllegalStateException("the GL Tray already has an attached session");
         }
-        gesturesAttached = true;
+        this.notices = notices;
         CameraGestures.attach(view, camera, resting, this::showCamera);
     }
 
@@ -184,7 +185,8 @@ final class GlTray implements TraySurface, AutoCloseable {
      *
      * @param preset the Quality Preset
      */
-    void setQualityPreset(QualityPreset preset) {
+    @Override
+    public void setQualityPreset(QualityPreset preset) {
         quality = Objects.requireNonNull(preset, "preset");
         scene.setQualityPreset(preset);
         capping.setPreset(preset);
@@ -198,7 +200,8 @@ final class GlTray implements TraySurface, AutoCloseable {
      * @param listener told each new projection, on the JavaFX thread
      * @throws IllegalStateException if a listener was already set; there is one, set once
      */
-    void panTo(Consumer<? super CameraPanning> listener) {
+    @Override
+    public void panTo(Consumer<? super CameraPanning> listener) {
         Objects.requireNonNull(listener, "listener");
         if (panning != null) {
             throw new IllegalStateException("the GL Tray already pans to a listener");
@@ -289,6 +292,14 @@ final class GlTray implements TraySurface, AutoCloseable {
             // Before the first layout, the first-run window's shape.
             double aspect = viewAspect().orElse(MainWindow.DEFAULT_WIDTH / MainWindow.DEFAULT_HEIGHT);
             panning.accept(CameraPanning.of(camera.camera(), aspect));
+        }
+    }
+
+    /** Forwards a Tray-originated Notice to the attached session's sink, if one is attached. */
+    private void postNotice(Notice notice) {
+        Consumer<Notice> sink = notices;
+        if (sink != null) {
+            sink.accept(notice);
         }
     }
 

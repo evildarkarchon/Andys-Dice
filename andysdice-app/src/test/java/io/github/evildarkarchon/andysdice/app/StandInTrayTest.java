@@ -1,11 +1,17 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.app.StandInTray.Phase;
 import io.github.evildarkarchon.andysdice.app.StandInTray.Report;
+import io.github.evildarkarchon.andysdice.render.Look;
+import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import java.util.List;
+import java.util.function.Consumer;
+import javafx.scene.Node;
+import javafx.scene.layout.Region;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -76,5 +82,76 @@ class StandInTrayTest extends HeadlessUiTest {
         onFx(() -> physics.finish());
         onFx(() -> {});
         assertThat(tray.phase()).isEqualTo(Phase.THROWING);
+    }
+
+    @Test
+    void qualityPresetsAreRecordedInOrderWithLatestAccessible() throws Exception {
+        StandInTray fresh = fromFx(() -> new StandInTray(clock));
+        TraySurface surface = fresh;
+        assertThat(fromFx(fresh::qualityPreset)).isNull();
+        assertThat(fromFx(fresh::qualityPresets)).isEmpty();
+
+        onFx(() -> {
+            surface.setQualityPreset(QualityPreset.MEDIUM);
+            surface.setQualityPreset(QualityPreset.HIGH);
+            surface.setQualityPreset(QualityPreset.LOW);
+        });
+
+        assertThat(fromFx(fresh::qualityPresets))
+                .containsExactly(QualityPreset.MEDIUM, QualityPreset.HIGH, QualityPreset.LOW);
+        assertThat(fromFx(fresh::qualityPreset)).isEqualTo(QualityPreset.LOW);
+    }
+
+    @Test
+    void panToAndAttachSessionSucceedAndNullArgumentsAreRejected() throws Exception {
+        TraySurface surface = tray;
+        onFx(() -> {
+            surface.panTo(panning -> {});
+            surface.attachSession(() -> true, notice -> {});
+        });
+
+        assertThatNullPointerException().isThrownBy(() -> onFx(() -> surface.setQualityPreset(null)));
+        assertThatNullPointerException().isThrownBy(() -> onFx(() -> surface.panTo(null)));
+        assertThatNullPointerException().isThrownBy(() -> onFx(() -> surface.attachSession(null, notice -> {})));
+        assertThatNullPointerException().isThrownBy(() -> onFx(() -> surface.attachSession(() -> true, null)));
+    }
+
+    @Test
+    void traySurfaceDefaultAttachSessionIsANoOpThatRejectsNulls() {
+        TraySurface minimal = new TraySurface() {
+            private final Node node = new Region();
+
+            @Override
+            public Node node() {
+                return node;
+            }
+
+            @Override
+            public void show(ChainPlayback chain) {}
+
+            @Override
+            public void showTime(double seconds) {}
+
+            @Override
+            public void showLook(Look look) {}
+
+            @Override
+            public void advanced() {}
+
+            @Override
+            public boolean moving() {
+                return false;
+            }
+
+            @Override
+            public void setQualityPreset(QualityPreset preset) {}
+
+            @Override
+            public void panTo(Consumer<? super CameraPanning> listener) {}
+        };
+
+        minimal.attachSession(() -> true, notice -> {});
+        assertThatNullPointerException().isThrownBy(() -> minimal.attachSession(null, notice -> {}));
+        assertThatNullPointerException().isThrownBy(() -> minimal.attachSession(() -> true, null));
     }
 }

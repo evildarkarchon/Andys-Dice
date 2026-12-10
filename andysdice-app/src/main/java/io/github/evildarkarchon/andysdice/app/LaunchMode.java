@@ -27,7 +27,7 @@ enum LaunchMode {
     /** The Player's app: real-time playback, waits for Quit after a failure. */
     PLAYER(1, false, "") {
         @Override
-        void run(Skeleton skeleton, Duration launchToWindow, IntConsumer exit) {
+        void run(RollSession session, GlTray glTray, Duration launchToWindow, IntConsumer exit) {
             // Nothing drives the Player's app: the Player does.
         }
     },
@@ -40,16 +40,16 @@ enum LaunchMode {
         }
 
         @Override
-        void run(Skeleton skeleton, Duration launchToWindow, IntConsumer exit) {
-            SmokeTest.run(skeleton, exit);
+        void run(RollSession session, GlTray glTray, Duration launchToWindow, IntConsumer exit) {
+            SmokeTest.run(session, exit);
         }
     },
 
     /** The bench: its Rolls at {@value Bench#SPEED}× and the GPU bench, then exit. */
     BENCH(Bench.SPEED, true, ", in bench mode") {
         @Override
-        void run(Skeleton skeleton, Duration launchToWindow, IntConsumer exit) {
-            Bench.run(skeleton, launchToWindow, exit);
+        void run(RollSession session, GlTray glTray, Duration launchToWindow, IntConsumer exit) {
+            Bench.run(session, glTray, launchToWindow, exit);
         }
 
         @Override
@@ -118,12 +118,13 @@ enum LaunchMode {
     /**
      * Drives the started app in this mode, once its window is up and failures go to the panel.
      *
-     * @param skeleton the started app
+     * @param session the open Roll session
+     * @param glTray the GL Tray drawing the session
      * @param launchToWindow the launch-to-window time the log recorded
      * @param exit quits the app with an exit status; called once, on the JavaFX Application Thread, by the hidden
      *     modes and never by the Player's app
      */
-    abstract void run(Skeleton skeleton, Duration launchToWindow, IntConsumer exit);
+    abstract void run(RollSession session, GlTray glTray, Duration launchToWindow, IntConsumer exit);
 
     /**
      * Returns the folder this run keeps its persisted state in, creating it if this mode needs one of its own.

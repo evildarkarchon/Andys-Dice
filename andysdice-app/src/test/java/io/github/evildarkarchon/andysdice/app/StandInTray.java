@@ -3,9 +3,11 @@ package io.github.evildarkarchon.andysdice.app;
 import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.render.Look;
+import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import javafx.scene.Node;
 import javafx.scene.layout.Region;
 
@@ -45,6 +47,7 @@ final class StandInTray extends Region implements TraySurface {
     private final PlaybackClock clock;
     private final List<Report> reports = new ArrayList<>();
     private final List<Look> looks = new ArrayList<>();
+    private final List<QualityPreset> qualityPresets = new ArrayList<>();
     private ChainPlayback showing;
     private double shownTime;
     private int shows;
@@ -80,6 +83,16 @@ final class StandInTray extends Region implements TraySurface {
     @Override
     public void showLook(Look look) {
         looks.add(Objects.requireNonNull(look, "look"));
+    }
+
+    @Override
+    public void setQualityPreset(QualityPreset preset) {
+        qualityPresets.add(Objects.requireNonNull(preset, "preset"));
+    }
+
+    @Override
+    public void panTo(Consumer<? super CameraPanning> listener) {
+        Objects.requireNonNull(listener, "listener");
     }
 
     /**
@@ -119,6 +132,24 @@ final class StandInTray extends Region implements TraySurface {
      */
     List<Look> looks() {
         return List.copyOf(looks);
+    }
+
+    /**
+     * Returns the latest Quality Preset applied to the Tray, or {@code null} if none has been applied.
+     *
+     * @return the latest Quality Preset, or {@code null}
+     */
+    QualityPreset qualityPreset() {
+        return qualityPresets.isEmpty() ? null : qualityPresets.getLast();
+    }
+
+    /**
+     * Returns every Quality Preset applied to the Tray, oldest first.
+     *
+     * @return a copy of the Quality Presets
+     */
+    List<QualityPreset> qualityPresets() {
+        return List.copyOf(qualityPresets);
     }
 
     /**

@@ -8,21 +8,25 @@ import io.github.evildarkarchon.andysdice.core.geometry.UpFace;
 import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
 import io.github.evildarkarchon.andysdice.core.planner.ThrowKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
+import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.physics.PhysicsWorker;
 import io.github.evildarkarchon.andysdice.render.DiceScene;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import io.github.evildarkarchon.andysdice.render.camera.TrayCamera;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javafx.geometry.Bounds;
-import javafx.scene.Scene;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A Roll Expression end to end (tickets #34, #38): Enter on {@code 4d6rr1kh3} in the real window content plans
@@ -41,7 +45,7 @@ class WalkingSkeletonTest {
     private static final Duration WAIT = Duration.ofSeconds(30);
 
     @Test
-    void enterPlansTheWholeChainPlaysEveryThrowAndShowsTheResultOnlyAtRest() throws Exception {
+    void enterPlansTheWholeChainPlaysEveryThrowAndShowsTheResultOnlyAtRest(@TempDir Path dataFolder) throws Exception {
         HeadlessUiTest.startToolkit();
         PlaybackClock clock = new PlaybackClock();
         HandPulses pulses = new HandPulses();
@@ -50,21 +54,27 @@ class WalkingSkeletonTest {
                 new SplittableRandom(9));
         // Every frame the GL Tray puts on screen, counted from its frame-presented hook.
         AtomicLong framesPresented = new AtomicLong();
-        Skeleton skeleton = HeadlessUiTest.fromFx(() -> {
-            Skeleton started = Skeleton.start(clock, pulses, generators);
-            // Set on the JavaFX thread before it can present the first-run frame, so no frame goes uncounted.
-            started.glTray().onFramePresented(framesPresented::incrementAndGet);
-            return started;
-        });
-        RollSession session = skeleton.session();
-        GlTray glTray = skeleton.glTray();
-        Stage stage = HeadlessUiTest.fromFx(() -> {
-            Stage s = new Stage();
-            s.setScene(new Scene(session.ui(), 640, 480));
-            s.show();
-            return s;
-        });
+        PhysicsWorker worker = PhysicsWorker.start();
+        AtomicReference<GlTray> glTrayRef = new AtomicReference<>();
+        AtomicReference<Stage> stageRef = new AtomicReference<>();
+        AtomicReference<RollSession> sessionRef = new AtomicReference<>();
         try {
+            HeadlessUiTest.onFx(() -> {
+                GlTray startedTray = GlTray.start(clock, new FailureGuard(null));
+                glTrayRef.set(startedTray);
+                // Set on the JavaFX thread before it can present the first-run frame, so no frame goes uncounted.
+                startedTray.onFramePresented(framesPresented::incrementAndGet);
+                Stage startedStage = new Stage();
+                stageRef.set(startedStage);
+                sessionRef.set(RollSession.prepare(startedStage, dataFolder, clock, startedTray, worker::submit)
+                        .adapters(a -> a.withPulses(pulses)
+                                .withGenerators(generators)
+                                .withAudio(SilentAudioSink::open))
+                        .open());
+            });
+            GlTray glTray = glTrayRef.get();
+            RollSession session = sessionRef.get();
+
             // The empty first-run Tray is drawn before anything is rolled.
             assertThat(HeadlessUiTest.await(() -> framesPresented.get() > 0, WAIT)).isTrue();
 
@@ -118,7 +128,7 @@ class WalkingSkeletonTest {
             assertThat(HeadlessUiTest.fromFx(() -> glTray.camera().camera())).isEqualTo(
                     HeadlessUiTest.fromFx(() -> {
                         Bounds laidOut = glTray.node().getLayoutBounds();
-                        return Framing.of(Skeleton.TRAY.geometry())
+                        return Framing.of(BuiltInTrays.defaultTray().geometry())
                                 .resting(chain.diceAt(rest + 1), laidOut.getWidth() / laidOut.getHeight()).camera();
                     }));
 
@@ -148,8 +158,14 @@ class WalkingSkeletonTest {
             assertThat(HeadlessUiTest.fromFx(() -> session.ui().resultStrip().text())).isEqualTo("4d6rr1kh3 = 15");
         } finally {
             HeadlessUiTest.onFx(() -> {
-                stage.close();
-                skeleton.close();
+                Stage stage = stageRef.get();
+                RollSession session = sessionRef.get();
+                GlTray glTray = glTrayRef.get();
+                Shutdown.run(
+                        stage != null ? stage::close : null,
+                        session != null ? session::close : null,
+                        glTray != null ? glTray::close : null,
+                        worker::close);
             });
         }
     }

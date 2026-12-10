@@ -8,7 +8,6 @@ import io.github.evildarkarchon.andysdice.render.Look;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -27,19 +26,15 @@ class LookTabTest extends HeadlessUiTest {
     private static final String DICE_SET = "format = 1\nname = %s\nbase = #405060\n";
     private static final String TRAY = "format = 1\nname = %s\noutline = oval\n";
 
-    private SettingsStore settings;
-    private LookTab look;
+    @Override
+    protected boolean autoOpen() {
+        return false;
+    }
 
-    /**
-     * Reads the Player Files and the settings (over the base class's writer) and fills the Look tab, as start-up
-     * does; then shows the tab.
-     */
-    private void attachLook() throws Exception {
-        onFx(() -> {
-            settings = new SettingsStore(persistence);
-            look = session.attachLook(LookCatalogue.load(dataFolder, session.notices()::post), settings);
-            ui().tabs().getSelectionModel().select(ui().lookTab());
-        });
+    /** Opens the app so {@link RollSession} loads Player Files and settings, then selects the Look tab. */
+    private void openLookTab() throws Exception {
+        openApp();
+        onFx(() -> ui().tabs().getSelectionModel().select(ui().lookTab()));
         pulse(stage.getScene());
     }
 
@@ -55,7 +50,7 @@ class LookTabTest extends HeadlessUiTest {
 
     /** The settings file's lines once every queued write is done. */
     private List<String> savedSettings() throws Exception {
-        persistence.flush();
+        flushPersistence();
         return Files.readAllLines(dataFolder.resolve(Settings.FILE_NAME), StandardCharsets.UTF_8);
     }
 
@@ -72,58 +67,58 @@ class LookTabTest extends HeadlessUiTest {
     void theGridListsTheBuiltInsThenThePlayersOwnMarkedYours() throws Exception {
         playerFile(LookCatalogue.DICE_SETS_FOLDER, "zz-mine.diceset", DICE_SET.formatted("Mine"));
         playerFile(LookCatalogue.TRAYS_FOLDER, "my-oval.tray", TRAY.formatted("My oval"));
-        attachLook();
+        openLookTab();
 
-        List<String> swatches = fromFx(() -> look.diceSetButtons().stream().map(Button::getAccessibleText).toList());
+        List<String> swatches = fromFx(() -> look().diceSetButtons().stream().map(Button::getAccessibleText).toList());
         assertThat(swatches).hasSize(15);
         assertThat(swatches.getFirst()).isEqualTo("Dice Set Onyx / white, chosen");
         assertThat(swatches.get(13)).isEqualTo("Dice Set Nebula / white");
         assertThat(swatches.getLast()).isEqualTo("Dice Set Mine, yours");
-        assertThat(fromFx(() -> look.trayButtons().stream().map(Button::getAccessibleText).toList()))
+        assertThat(fromFx(() -> look().trayButtons().stream().map(Button::getAccessibleText).toList()))
                 .containsExactly("Tray Green felt, chosen", "Tray Leather hexagon", "Tray Walnut board",
                         "Tray My oval, yours");
-        assertThat(fromFx(() -> look.lightRigButtons().stream().map(Button::getText).toList()))
+        assertThat(fromFx(() -> look().lightRigButtons().stream().map(Button::getText).toList()))
                 .containsExactly("Studio", "Lamp", "Window");
         // The "yours" mark is shown, not only spoken.
-        assertThat(fromFx(() -> texts(look.diceSetButtons().getLast()))).contains("yours");
-        assertThat(fromFx(() -> texts(look.trayButtons().getLast()))).contains("yours");
+        assertThat(fromFx(() -> texts(look().diceSetButtons().getLast()))).contains("yours");
+        assertThat(fromFx(() -> texts(look().trayButtons().getLast()))).contains("yours");
     }
 
     @Test
     void aFirstRunShowsOnyxTheDefaultTrayAndStudioOnTheTray() throws Exception {
-        attachLook();
+        openLookTab();
 
         Look shown = fromFx(() -> tray.look());
         assertThat(shown.diceSet().identity()).isEqualTo("01-onyx");
         assertThat(shown.tray().identity()).isEqualTo(BuiltInTrays.DEFAULT_IDENTITY);
         assertThat(shown.lightRig()).isEqualTo(LightRig.STUDIO);
-        assertThat(fromFx(() -> picked(look.diceSetButtons().getFirst()))).isTrue();
-        assertThat(fromFx(() -> picked(look.trayButtons().getFirst()))).isTrue();
-        assertThat(fromFx(() -> picked(look.lightRigButtons().getFirst()))).isTrue();
+        assertThat(fromFx(() -> picked(look().diceSetButtons().getFirst()))).isTrue();
+        assertThat(fromFx(() -> picked(look().trayButtons().getFirst()))).isTrue();
+        assertThat(fromFx(() -> picked(look().lightRigButtons().getFirst()))).isTrue();
         // Nothing was chosen, so nothing is written.
         assertThat(dataFolder.resolve(Settings.FILE_NAME)).doesNotExist();
     }
 
     @Test
     void clickingASwatchPutsThatDiceSetOnTheTrayAndSavesItsIdentity() throws Exception {
-        attachLook();
+        openLookTab();
 
-        onFx(() -> named(look.diceSetButtons(), "Dice Set Ruby").fire());
+        onFx(() -> named(look().diceSetButtons(), "Dice Set Ruby").fire());
 
         assertThat(fromFx(() -> tray.look().diceSet().identity())).isEqualTo("12-ruby");
-        assertThat(fromFx(() -> picked(named(look.diceSetButtons(), "Dice Set Ruby")))).isTrue();
-        assertThat(fromFx(() -> picked(look.diceSetButtons().getFirst()))).isFalse();
-        assertThat(fromFx(() -> named(look.diceSetButtons(), "Dice Set Ruby").getAccessibleText()))
+        assertThat(fromFx(() -> picked(named(look().diceSetButtons(), "Dice Set Ruby")))).isTrue();
+        assertThat(fromFx(() -> picked(look().diceSetButtons().getFirst()))).isFalse();
+        assertThat(fromFx(() -> named(look().diceSetButtons(), "Dice Set Ruby").getAccessibleText()))
                 .isEqualTo("Dice Set Ruby / gold, chosen");
         assertThat(savedSettings()).contains("look.diceSet=12-ruby");
     }
 
     @Test
     void pickingATrayChangesTheTrayDrawnAndTheTrayTheNextRollIsThrownInto() throws Exception {
-        attachLook();
+        openLookTab();
         int looksBefore = fromFx(() -> tray.looks().size());
 
-        onFx(() -> named(look.trayButtons(), "Tray Leather hexagon").fire());
+        onFx(() -> named(look().trayButtons(), "Tray Leather hexagon").fire());
 
         assertThat(fromFx(() -> tray.look().tray().identity())).isEqualTo("02-leather-hexagon");
         assertThat(fromFx(() -> tray.looks().size())).isEqualTo(looksBefore + 1);
@@ -137,15 +132,15 @@ class LookTabTest extends HeadlessUiTest {
 
     @Test
     void aTrayPickedWhileTheDiceMoveAppearsOnTheTrayOnlyOnceTheyRest() throws Exception {
-        attachLook();
+        openLookTab();
         faces.then(3);
         roll("1d6");
         advance(0.1);
 
-        onFx(() -> named(look.trayButtons(), "Tray Leather hexagon").fire());
+        onFx(() -> named(look().trayButtons(), "Tray Leather hexagon").fire());
 
         // The pick is taken and kept at once, but the Dice in motion stay in the Tray they were thrown into.
-        assertThat(fromFx(() -> picked(named(look.trayButtons(), "Tray Leather hexagon")))).isTrue();
+        assertThat(fromFx(() -> picked(named(look().trayButtons(), "Tray Leather hexagon")))).isTrue();
         assertThat(savedSettings()).contains("look.tray=02-leather-hexagon");
         onFx(() -> {
             assertThat(rollState().status()).isInstanceOf(RollStatus.Playing.class);
@@ -167,9 +162,9 @@ class LookTabTest extends HeadlessUiTest {
 
     @Test
     void pickingALightRigChangesTheLightAndSavesIt() throws Exception {
-        attachLook();
+        openLookTab();
 
-        onFx(() -> named(look.lightRigButtons(), "Light Rig Window").fire());
+        onFx(() -> named(look().lightRigButtons(), "Light Rig Window").fire());
 
         assertThat(fromFx(() -> tray.look().lightRig())).isEqualTo(LightRig.WINDOW);
         assertThat(savedSettings()).contains("look.lightRig=WINDOW");
@@ -177,10 +172,10 @@ class LookTabTest extends HeadlessUiTest {
 
     @Test
     void pickingWhatIsAlreadyChosenChangesNothing() throws Exception {
-        attachLook();
+        openLookTab();
         int looksBefore = fromFx(() -> tray.looks().size());
 
-        onFx(() -> look.diceSetButtons().getFirst().fire());
+        onFx(() -> look().diceSetButtons().getFirst().fire());
 
         assertThat(fromFx(() -> tray.looks().size())).isEqualTo(looksBefore);
         assertThat(dataFolder.resolve(Settings.FILE_NAME)).doesNotExist();
@@ -192,15 +187,15 @@ class LookTabTest extends HeadlessUiTest {
         playerFile(LookCatalogue.TRAYS_FOLDER, "my-oval.tray", TRAY.formatted("My oval"));
         settingsFile("look.diceSet=mine", "look.lightRig=LAMP", "look.tray=my-oval");
 
-        attachLook();
+        openLookTab();
 
         Look shown = fromFx(() -> tray.look());
         assertThat(shown.diceSet().name()).isEqualTo("Mine");
         assertThat(shown.tray().name()).isEqualTo("My oval");
         assertThat(shown.lightRig()).isEqualTo(LightRig.LAMP);
-        assertThat(fromFx(() -> picked(look.diceSetButtons().getLast()))).isTrue();
-        assertThat(fromFx(() -> picked(look.diceSetButtons().getFirst()))).isFalse();
-        assertThat(fromFx(() -> picked(named(look.lightRigButtons(), "Light Rig Lamp")))).isTrue();
+        assertThat(fromFx(() -> picked(look().diceSetButtons().getLast()))).isTrue();
+        assertThat(fromFx(() -> picked(look().diceSetButtons().getFirst()))).isFalse();
+        assertThat(fromFx(() -> picked(named(look().lightRigButtons(), "Light Rig Lamp")))).isTrue();
         // And the next Roll is thrown into it.
         roll("1d6");
         assertThat(simulator.requests).isNotEmpty()
@@ -213,13 +208,13 @@ class LookTabTest extends HeadlessUiTest {
         playerFile(LookCatalogue.DICE_SETS_FOLDER, "mine.diceset", "name = Mine, now broken\n");
         settingsFile("look.diceSet=mine", "look.lightRig=DISCO", "look.tray=deleted-tray");
 
-        attachLook();
+        openLookTab();
 
         Look shown = fromFx(() -> tray.look());
         assertThat(shown.diceSet().identity()).isEqualTo("01-onyx");
         assertThat(shown.tray().identity()).isEqualTo(BuiltInTrays.DEFAULT_IDENTITY);
         assertThat(shown.lightRig()).isEqualTo(LightRig.STUDIO);
-        assertThat(fromFx(() -> picked(look.diceSetButtons().getFirst()))).isTrue();
+        assertThat(fromFx(() -> picked(look().diceSetButtons().getFirst()))).isTrue();
         // And the next Roll is thrown into the default Tray.
         roll("1d6");
         assertThat(simulator.requests).isNotEmpty().allSatisfy(request -> assertThat(request.tray())
@@ -234,40 +229,40 @@ class LookTabTest extends HeadlessUiTest {
         playerFile(LookCatalogue.DICE_SETS_FOLDER, "good.diceset", DICE_SET.formatted("Good"));
         playerFile(LookCatalogue.TRAYS_FOLDER, "01-green-felt.tray", TRAY.formatted("Copy"));
 
-        attachLook();
+        openLookTab();
 
-        assertThat(fromFx(() -> look.skippedDiceSetRows().stream().map(Labeled::getText).toList()))
+        assertThat(fromFx(() -> look().skippedDiceSetRows().stream().map(Labeled::getText).toList()))
                 .containsExactly("broken.diceset: Dice Set broken has no format.");
-        assertThat(fromFx(() -> look.skippedTrayRows().stream().map(Labeled::getText).toList()))
+        assertThat(fromFx(() -> look().skippedTrayRows().stream().map(Labeled::getText).toList()))
                 .containsExactly("01-green-felt.tray: Its name, 01-green-felt, is already a built-in Tray's.");
-        assertThat(fromFx(() -> session.notices().all().stream().map(Notice::title).toList()))
+        assertThat(fromFx(() -> notices().all().stream().map(Notice::title).toList()))
                 .containsExactly("broken.diceset was skipped", "01-green-felt.tray was skipped");
-        assertThat(fromFx(() -> look.diceSetButtons().size())).isEqualTo(15);
+        assertThat(fromFx(() -> look().diceSetButtons().size())).isEqualTo(15);
         // Each row sits under its own section, inside the tab.
-        assertThat(fromFx(() -> isInside(look.skippedDiceSetRows().getFirst(), look.diceSetSection()))).isTrue();
-        assertThat(fromFx(() -> isInside(look.skippedTrayRows().getFirst(), look.traySection()))).isTrue();
-        assertThat(fromFx(() -> isInside(look.diceSetSection(), ui().lookTab().getContent()))).isTrue();
+        assertThat(fromFx(() -> isInside(look().skippedDiceSetRows().getFirst(), look().diceSetSection()))).isTrue();
+        assertThat(fromFx(() -> isInside(look().skippedTrayRows().getFirst(), look().traySection()))).isTrue();
+        assertThat(fromFx(() -> isInside(look().diceSetSection(), ui().lookTab().getContent()))).isTrue();
     }
 
     @Test
     void theArrowKeysMoveThroughTheGridAndSpacePicks() throws Exception {
-        attachLook();
-        onFx(() -> look.diceSetButtons().getFirst().requestFocus());
+        openLookTab();
+        onFx(() -> look().diceSetButtons().getFirst().requestFocus());
 
         onFx(() -> robot().keyType(KeyCode.RIGHT));
-        assertThat(fromFx(() -> look.diceSetButtons().get(1).isFocused())).isTrue();
+        assertThat(fromFx(() -> look().diceSetButtons().get(1).isFocused())).isTrue();
         // Moving is not picking.
         assertThat(fromFx(() -> tray.look().diceSet().identity())).isEqualTo("01-onyx");
 
         onFx(() -> robot().keyType(KeyCode.DOWN));
         int below = 1 + LookTab.SWATCH_COLUMNS;
-        assertThat(fromFx(() -> look.diceSetButtons().get(below).isFocused())).isTrue();
+        assertThat(fromFx(() -> look().diceSetButtons().get(below).isFocused())).isTrue();
         onFx(() -> robot().keyType(KeyCode.LEFT));
         onFx(() -> robot().keyType(KeyCode.UP));
-        assertThat(fromFx(() -> look.diceSetButtons().getFirst().isFocused())).isTrue();
+        assertThat(fromFx(() -> look().diceSetButtons().getFirst().isFocused())).isTrue();
         // The grid's edges hold the focus: nothing before the first swatch.
         onFx(() -> robot().keyType(KeyCode.LEFT));
-        assertThat(fromFx(() -> look.diceSetButtons().getFirst().isFocused())).isTrue();
+        assertThat(fromFx(() -> look().diceSetButtons().getFirst().isFocused())).isTrue();
 
         onFx(() -> robot().keyType(KeyCode.RIGHT));
         onFx(() -> robot().keyType(KeyCode.SPACE));
@@ -277,16 +272,16 @@ class LookTabTest extends HeadlessUiTest {
 
     @Test
     void theArrowKeysMoveThroughTheListsAndEnterPicks() throws Exception {
-        attachLook();
-        onFx(() -> look.trayButtons().getFirst().requestFocus());
+        openLookTab();
+        onFx(() -> look().trayButtons().getFirst().requestFocus());
 
         onFx(() -> robot().keyType(KeyCode.DOWN));
         onFx(() -> robot().keyType(KeyCode.DOWN));
-        assertThat(fromFx(() -> look.trayButtons().get(2).isFocused())).isTrue();
+        assertThat(fromFx(() -> look().trayButtons().get(2).isFocused())).isTrue();
         onFx(() -> robot().keyType(KeyCode.ENTER));
         assertThat(fromFx(() -> tray.look().tray().identity())).isEqualTo("03-walnut-board");
 
-        onFx(() -> look.lightRigButtons().getFirst().requestFocus());
+        onFx(() -> look().lightRigButtons().getFirst().requestFocus());
         onFx(() -> robot().keyType(KeyCode.DOWN));
         onFx(() -> robot().keyType(KeyCode.UP));
         onFx(() -> robot().keyType(KeyCode.DOWN));
@@ -295,17 +290,17 @@ class LookTabTest extends HeadlessUiTest {
         // The list's last row holds the focus.
         onFx(() -> robot().keyType(KeyCode.DOWN));
         onFx(() -> robot().keyType(KeyCode.DOWN));
-        assertThat(fromFx(() -> look.lightRigButtons().getLast().isFocused())).isTrue();
+        assertThat(fromFx(() -> look().lightRigButtons().getLast().isFocused())).isTrue();
     }
 
     @Test
     void tabbingIntoASectionLandsOnItsChoice() throws Exception {
-        attachLook();
-        onFx(() -> named(look.diceSetButtons(), "Dice Set Steel").fire());
+        openLookTab();
+        onFx(() -> named(look().diceSetButtons(), "Dice Set Steel").fire());
 
-        assertThat(fromFx(() -> look.diceSetButtons().stream().filter(Node::isFocusTraversable)
+        assertThat(fromFx(() -> look().diceSetButtons().stream().filter(Node::isFocusTraversable)
                 .map(Button::getAccessibleText).toList())).containsExactly("Dice Set Steel / black, chosen");
-        assertThat(fromFx(() -> look.trayButtons().stream().filter(Node::isFocusTraversable).count()))
+        assertThat(fromFx(() -> look().trayButtons().stream().filter(Node::isFocusTraversable).count()))
                 .isEqualTo(1);
     }
 

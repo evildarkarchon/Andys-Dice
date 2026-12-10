@@ -268,28 +268,31 @@ final class Bench {
     private Bench() {}
 
     /**
-     * Runs the bench on the started app and calls {@code exit} once it is over, with 0 when both budgets were met,
+     * Runs the bench on the started session and calls {@code exit} once it is over, with 0 when both budgets were met,
      * {@link #MISSED} when one wasn't, and {@link #FAILED} when the bench couldn't finish. The result goes to standard
      * output and the log.
      *
-     * @param skeleton the started app, its window shown
+     * @param session the open Roll session, its window shown
+     * @param glTray the GL Tray drawing the session
      * @param launchToWindow the launch-to-window time the app logged
      * @param exit called once, on the JavaFX Application Thread, with the exit status
      */
-    static void run(Skeleton skeleton, Duration launchToWindow, IntConsumer exit) {
+    static void run(RollSession session, GlTray glTray, Duration launchToWindow, IntConsumer exit) {
+        Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(glTray, "glTray");
+        Objects.requireNonNull(launchToWindow, "launchToWindow");
         Objects.requireNonNull(exit, "exit");
         Executor fx = Platform::runLater;
         LOG.log(Level.INFO, "Bench: timing Enter to first motion of " + EXPRESSION + " over " + ROLLS + " Rolls");
-        RollController controller = skeleton.session().controller();
-        GlTray tray = skeleton.glTray();
+        RollController controller = session.controller();
         Settling settling = new Settling(controller.state());
         controller.addStateListener(settling);
-        roll(skeleton, settling, new ArrayList<>(), fx)
+        roll(session, glTray, settling, new ArrayList<>(), fx)
                 .thenCompose(motions -> whenIdle(settling, fx).thenApply(idle -> motions))
                 .thenCompose(motions -> {
-                    LOG.log(Level.INFO, "Bench: timing the GPU on " + tray.driver());
+                    LOG.log(Level.INFO, "Bench: timing the GPU on " + glTray.driver());
                     // Off the JavaFX thread, which must keep presenting the frames the GPU bench draws.
-                    return CompletableFuture.supplyAsync(tray::gpuBench,
+                    return CompletableFuture.supplyAsync(glTray::gpuBench,
                             command -> Thread.ofPlatform().name("andysdice-bench").daemon(true).start(command))
                             .thenApply(gpu -> new Result(launchToWindow, motions, gpu));
                 })
@@ -309,18 +312,18 @@ final class Bench {
     }
 
     /** Times the next Roll once the app is idle, until {@value #ROLLS} have been timed. */
-    private static CompletableFuture<FirstMotions> roll(Skeleton skeleton, Settling settling, List<Duration> timed,
-            Executor fx) {
+    private static CompletableFuture<FirstMotions> roll(RollSession session, GlTray glTray, Settling settling,
+            List<Duration> timed, Executor fx) {
         if (timed.size() == ROLLS) {
             return CompletableFuture.completedFuture(new FirstMotions(timed));
         }
         return whenIdle(settling, fx)
-                .thenComposeAsync(idle -> FirstMotion.time(skeleton, RollExpressions.valid(EXPRESSION)), fx)
+                .thenComposeAsync(idle -> FirstMotion.time(session, glTray, RollExpressions.valid(EXPRESSION)), fx)
                 .thenComposeAsync(firstMotion -> {
                     LOG.log(Level.INFO, "Bench: Roll " + (timed.size() + 1) + " reached the screen "
                             + String.format(Locale.ROOT, "%.1f", firstMotion.toNanos() / 1e6) + " ms after Enter");
                     timed.add(firstMotion);
-                    return roll(skeleton, settling, timed, fx);
+                    return roll(session, glTray, settling, timed, fx);
                 }, fx);
     }
 

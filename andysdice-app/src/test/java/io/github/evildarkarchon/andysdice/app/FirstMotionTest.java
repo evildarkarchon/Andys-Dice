@@ -4,17 +4,19 @@ import static io.github.evildarkarchon.andysdice.app.RollExpressions.valid;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
+import io.github.evildarkarchon.andysdice.physics.PhysicsWorker;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import javafx.scene.Scene;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@code --bench}'s Enter-to-first-motion timing (ADR-0014, ticket #61) through the real pipeline: Enter in the box,
@@ -28,26 +30,32 @@ class FirstMotionTest {
 
     private static final Duration WAIT = Duration.ofSeconds(60);
 
-    private static Skeleton skeleton;
+    @TempDir
+    private static Path dataFolder;
+
+    private static PhysicsWorker worker;
+    private static GlTray glTray;
     private static Stage stage;
+    private static RollSession session;
 
     @BeforeAll
     static void startTheApp() throws Exception {
         HeadlessUiTest.startToolkit();
+        PlaybackClock clock = new PlaybackClock();
         Generators generators = new Generators(new SplittableRandom(3), new SplittableRandom(5),
                 new SplittableRandom(7));
         AtomicBoolean firstRunShown = new AtomicBoolean();
-        skeleton = HeadlessUiTest.fromFx(() -> {
-            Skeleton started = Skeleton.start(new PlaybackClock(), new HandPulses(), generators);
+        worker = PhysicsWorker.start();
+        HeadlessUiTest.onFx(() -> {
+            glTray = GlTray.start(clock, new FailureGuard(null));
             // Set on the JavaFX thread before it can present the first-run frame, so that frame is heard.
-            started.glTray().onFramePresented(() -> firstRunShown.set(true));
-            return started;
-        });
-        stage = HeadlessUiTest.fromFx(() -> {
-            Stage s = new Stage();
-            s.setScene(new Scene(skeleton.session().ui(), 640, 480));
-            s.show();
-            return s;
+            glTray.onFramePresented(() -> firstRunShown.set(true));
+            stage = new Stage();
+            session = RollSession.prepare(stage, dataFolder, clock, glTray, worker::submit)
+                    .adapters(a -> a.withPulses(new HandPulses())
+                            .withGenerators(generators)
+                            .withAudio(SilentAudioSink::open))
+                    .open();
         });
         // The empty first-run Tray is on screen before anything is timed.
         assertThat(HeadlessUiTest.await(firstRunShown::get, WAIT)).isTrue();
@@ -55,17 +63,18 @@ class FirstMotionTest {
 
     @AfterAll
     static void stopTheApp() throws Exception {
-        HeadlessUiTest.onFx(() -> {
-            stage.close();
-            skeleton.close();
-        });
+        HeadlessUiTest.onFx(() -> Shutdown.run(
+                stage != null ? stage::close : null,
+                session != null ? session::close : null,
+                glTray != null ? glTray::close : null,
+                worker != null ? worker::close : null));
     }
 
     @Test
     void itTimesEnterToTheFirstFrameOfTheThrowOnScreen() throws Exception {
         long start = System.nanoTime();
 
-        CompletableFuture<Duration> timed = HeadlessUiTest.fromFx(() -> FirstMotion.time(skeleton,
+        CompletableFuture<Duration> timed = HeadlessUiTest.fromFx(() -> FirstMotion.time(session, glTray,
                 valid(Bench.EXPRESSION)));
         Duration firstMotion = timed.get(WAIT.toSeconds(), TimeUnit.SECONDS);
         long elapsed = System.nanoTime() - start;
@@ -74,11 +83,11 @@ class FirstMotionTest {
         assertThat(firstMotion.toNanos()).isLessThanOrEqualTo(elapsed);
         // By then the Roll is on the Tray and a frame of it has been shown: the timing only completes from the GL
         // Tray's frame-presented callback.
-        ChainPlayback shown = HeadlessUiTest.fromFx(() -> skeleton.glTray().showing());
+        ChainPlayback shown = HeadlessUiTest.fromFx(() -> glTray.showing());
         assertThat(shown).isNotNull();
         assertThat(shown.plan().dice()).hasSize(20);
         assertThat(shown.plan().throwChain().getFirst().thrown()).hasSize(20);
-        assertThat(HeadlessUiTest.fromFx(() -> skeleton.session().ui().expressionBox().getText()))
+        assertThat(HeadlessUiTest.fromFx(() -> session.ui().expressionBox().getText()))
                 .isEqualTo(Bench.EXPRESSION);
     }
 }

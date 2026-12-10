@@ -3,13 +3,10 @@ package io.github.evildarkarchon.andysdice.app;
 import static io.github.evildarkarchon.andysdice.app.RollExpressions.valid;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.evildarkarchon.andysdice.sound.SinkException;
-import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.SplittableRandom;
 import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.geometry.Bounds;
@@ -30,9 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The accessibility sweep over the whole window (spec §3.2 "Accessibility", "Keyboard", #62), with every tab filled as
- * start-up fills it: the Look tab, the Quality Preset and the Sound section as well as the base class's History and
- * Saved tabs.
+ * The accessibility sweep over the whole window (spec §3.2 "Accessibility", "Keyboard", #62), with every tab
+ * assembled by {@link RollSession}: Saved, History, Look, and Settings (Quality Preset and Sound).
  * <ul>
  *   <li>ADR-0011's check that every focusable node has non-empty accessible text, in every tab, row, popup, dialog
  *       and the failure panel;</li>
@@ -43,43 +39,21 @@ import org.junit.jupiter.api.Test;
  */
 class AccessibilitySweepTest extends HeadlessUiTest {
 
-    private SettingsStore settings;
-    private SoundOutput sound;
-    private SoundSettings soundSettings;
     private Locale previousLocale;
 
-    /** Fills the Look and Settings tabs as {@code AndysDice.start} does, with a sound output that finds no device. */
     @BeforeEach
-    void attachEverything() throws Exception {
-        if (previousLocale == null) {
-            previousLocale = Locale.getDefault();
-        }
-        // Attached again after a restart: the last run's output goes first, as quitting would close it.
-        if (sound != null) {
-            sound.close();
-        }
-        onFx(() -> {
-            settings = new SettingsStore(persistence);
-            QualityPresetChooser.attach(ui(), settings, preset -> {});
-            session.attachLook(LookCatalogue.load(dataFolder, session.notices()::post), settings);
-            sound = Clatter.output(clock, new SplittableRandom(5), () -> {
-                throw new SinkException("no device", null);
-            }, session.notices());
-            soundSettings = SoundSettings.attach(ui(), settings, sound);
-        });
+    void rememberLocale() {
+        previousLocale = Locale.getDefault();
     }
 
-    /** Stops the sound output and puts the locale and the keyboard back. */
+    /** Puts the locale, reduced-motion preference, and keyboard back. */
     @AfterEach
-    void detach() throws Exception {
+    void restoreEnvironment() throws Exception {
         Locale.setDefault(previousLocale);
         onFx(() -> {
             robot().keyRelease(KeyCode.CONTROL);
             stage.getScene().getPreferences().setReducedMotion(null);
         });
-        if (sound != null) {
-            sound.close();
-        }
     }
 
     @Test
@@ -87,7 +61,6 @@ class AccessibilitySweepTest extends HeadlessUiTest {
         Files.writeString(dataFolder.resolve("saved-rolls.txt"),
                 "#andysdice saved-rolls.txt 1\nFireball\t8d6\nOld homebrew\t3d7+2\n");
         restartApp();
-        attachEverything();
         faces.then(4);
         roll("1d6+2");
         playToRest();
@@ -103,10 +76,10 @@ class AccessibilitySweepTest extends HeadlessUiTest {
         // A Saved Roll's inline editor.
         onFx(() -> ui().tabs().getSelectionModel().select(ui().savedTab()));
         pulse(stage.getScene());
-        onFx(() -> saved.edit(0));
+        onFx(() -> saved().edit(0));
         pulse(stage.getScene());
         checked += fromFx(() -> checkTree(stage.getScene().getRoot(), missing));
-        onFx(() -> saved.cancelEdit());
+        onFx(() -> saved().cancelEdit());
 
         assertThat(missing).as("focusable nodes with no accessible text").isEmpty();
         // The walk found the window's controls: the box, seven dice, Roll, the bell, the tabs and each tab's own.
@@ -117,26 +90,25 @@ class AccessibilitySweepTest extends HeadlessUiTest {
     void everyFocusableNodeInThePopupsAndDialogsHasAccessibleText() throws Exception {
         Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
         restartApp();
-        attachEverything();
         List<String> missing = new ArrayList<>();
 
         // The Notice list, with a Notice in it, and its Dismiss all.
-        onFx(() -> session.notices().post("No audio device", "Rolls are silent."));
+        onFx(() -> notices().post("No audio device", "Rolls are silent."));
         onFx(() -> ui().bell().fire());
         assertThat(fromFx(() -> checkPopups(missing))).isPositive();
         onFx(() -> showingPopups().forEach(PopupWindow::hide));
 
         // + New Saved Roll.
-        onFx(() -> saved.askNew("2d6"));
-        assertThat(fromFx(() -> checkTree(saved.dialog().orElseThrow().dialog().getDialogPane(), missing)))
+        onFx(() -> saved().askNew("2d6"));
+        assertThat(fromFx(() -> checkTree(saved().dialog().orElseThrow().dialog().getDialogPane(), missing)))
                 .isPositive();
-        onFx(() -> saved.dialog().orElseThrow().dialog().close());
+        onFx(() -> saved().dialog().orElseThrow().dialog().close());
 
         // The delete confirmation.
-        onFx(() -> saved.askToDelete(0));
-        assertThat(fromFx(() -> checkTree(saved.confirmation().orElseThrow().getDialogPane(), missing)))
+        onFx(() -> saved().askToDelete(0));
+        assertThat(fromFx(() -> checkTree(saved().confirmation().orElseThrow().getDialogPane(), missing)))
                 .isPositive();
-        onFx(() -> saved.confirmation().orElseThrow().close());
+        onFx(() -> saved().confirmation().orElseThrow().close());
 
         // The failure panel.
         onFx(() -> FailureScreen.show(ui(), Failure.startup(new IllegalStateException("broken"), null), () -> {}));
@@ -179,7 +151,7 @@ class AccessibilitySweepTest extends HeadlessUiTest {
             ui().tabs().getSelectionModel().select(ui().settingsTab());
         });
         pulse(stage.getScene());
-        Slider volume = soundSettings.volume();
+        Slider volume = soundSettings().volume();
         Node track = fromFx(() -> volume.lookup(".track"));
         Node thumb = fromFx(() -> volume.lookup(".thumb"));
 
@@ -208,7 +180,7 @@ class AccessibilitySweepTest extends HeadlessUiTest {
             ui().tabs().getSelectionModel().select(ui().settingsTab());
         });
         pulse(stage.getScene());
-        Slider volume = soundSettings.volume();
+        Slider volume = soundSettings().volume();
         Node track = fromFx(() -> volume.lookup(".track"));
 
         onFx(() -> {
@@ -217,7 +189,7 @@ class AccessibilitySweepTest extends HeadlessUiTest {
         });
 
         assertThat(fromFx(volume::getValue)).isBetween(15.0, 25.0);
-        assertThat(fromFx(() -> soundSettings.volumeText().getText())).isEqualTo(
+        assertThat(fromFx(() -> soundSettings().volumeText().getText())).isEqualTo(
                 Math.round(fromFx(volume::getValue)) + "%");
     }
 
@@ -243,7 +215,7 @@ class AccessibilitySweepTest extends HeadlessUiTest {
         assertThat(fromFx(() -> ui().resultStrip().total().getText())).isEqualTo("1019");
         assertThat(fromFx(() -> ui().resultStrip().getAccessibleText())).startsWith("Total 1019.");
         assertThat(fromFx(() -> ui().resultStrip().details().getText())).contains("15:07");
-        assertThat(fromFx(() -> history.list().getItems().getFirst().total())).isEqualTo(1019);
+        assertThat(fromFx(() -> history().list().getItems().getFirst().total())).isEqualTo(1019);
     }
 
     /**
