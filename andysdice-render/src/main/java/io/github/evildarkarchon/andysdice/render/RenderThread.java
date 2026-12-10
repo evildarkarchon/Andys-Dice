@@ -134,11 +134,14 @@ public final class RenderThread implements AutoCloseable {
     }
 
     /**
-     * Asks for the render target to become {@code width × height} physical pixels and for a frame at that
-     * size. Any thread; never blocks. Sizes sent faster than frames are drawn coalesce to the latest.
+     * Records the view's latest physical size ({@code width × height} physical pixels) and asks for a frame at that
+     * size. For a {@link DiceScene}, the render thread fits that size to the active {@link QualityPreset}'s
+     * 2.07-million-pixel render-target cap below {@link QualityPreset#HIGH} (ADR-0014) atomically with the preset
+     * snapshot before drawing each frame; other {@link FrameRenderer}s receive the requested size uncapped. Any
+     * thread; never blocks. Sizes sent faster than frames are drawn coalesce to the latest.
      *
-     * @param width the width in pixels; values below 1 are taken as 1
-     * @param height the height in pixels; values below 1 are taken as 1
+     * @param width the width in physical pixels; values below 1 are taken as 1
+     * @param height the height in physical pixels; values below 1 are taken as 1
      */
     public void resize(int width, int height) {
         requestedSize.set(((long) Math.max(1, width) << 32) | Math.max(1, height));
@@ -309,9 +312,10 @@ public final class RenderThread implements AutoCloseable {
     /**
      * Draws on demand until {@link #close()}. Each turn waits for a message (a millisecond while frames are in
      * flight, else up to {@value #IDLE_POLL_MILLIS} ms, which keeps the context's hidden window answering the
-     * system), runs every queued message, pumps the context's window events, applies the latest requested size,
-     * draws one frame if one was requested and the transport can take it, collects whatever GPU times are ready,
-     * and pumps the transport's readbacks.
+     * system), runs every queued message, pumps the context's window events, records the latest requested size,
+     * draws one frame if one was requested and the transport can take it (fitting the render target to the active
+     * Quality Preset's cap for a {@link DiceScene}), collects whatever GPU times are ready, and pumps the
+     * transport's readbacks.
      *
      * <p>Returns only when closed or interrupted; {@link #ended} tells those apart.
      *

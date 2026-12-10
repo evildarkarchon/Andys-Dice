@@ -61,8 +61,8 @@ final class QualityPresetChooser {
      *
      * @param pane the Settings tab's pane
      * @param settings the live settings, which the choice is read from and saved to
-     * @param apply told the preset at start-up and each time the Player picks another (the renderer's preset and the
-     *     render-target cap)
+     * @param apply told the preset at start-up and each time the Player picks another (applied inside the renderer,
+     *     including the render-target cap)
      * @return the chooser
      */
     static QualityPresetChooser attach(SettingsPane pane, SettingsStore settings, Consumer<QualityPreset> apply) {

@@ -76,8 +76,8 @@ import org.joml.Vector3dc;
  * world, as {@code core}'s poses do.
  *
  * <p>How finely all of this is drawn is the {@linkplain #setQualityPreset Quality Preset}'s (ticket #60, ADR-0014):
- * it sets the render scale and MSAA, the shadow map's size and taps, and the engraving's and the volume march's
- * sample counts in one message.
+ * it sets the render-target cap below High, the render scale and MSAA, the shadow map's size and taps, and the
+ * engraving's and the volume march's sample counts in one message.
  *
  * <p>The setters ({@link #setDice}, {@link #setCamera}, {@link #setDiceAndCamera}, {@link #setDiceSet},
  * {@link #setTray}, {@link #setLightRig}, {@link #setLook}, {@link #setLookAndCamera} and {@link #setQualityPreset})
@@ -403,10 +403,10 @@ public final class DiceScene implements FrameRenderer {
 
     /**
      * Sets every quality lever at once to a Quality Preset's (ADR-0014): the render scale and MSAA samples the scene
-     * is drawn with, the shadow map's size and PCSS tap count, the engraving's parallax sample counts and the
-     * translucent march's samples (this replaces any count a test set by itself). The render-target cap below
-     * High is not the scene's: whoever sizes the render target applies it ({@link QualityPreset#capsRenderTarget()}).
-     * Takes effect at the next frame; any thread. Until this is called it is {@link QualityPreset#HIGH}, full
+     * is drawn with, the shadow map's size and PCSS tap count, the engraving's parallax sample counts, the
+     * translucent march's samples (this replaces any count a test set by itself), and whether the render target is
+     * capped at about 2.07 million physical pixels (applied atomically by {@link RenderThread} before drawing each
+     * frame). Takes effect at the next frame; any thread. Until this is called it is {@link QualityPreset#HIGH}, full
      * quality.
      *
      * <p>A frame drawn at a render scale below 1 or with MSAA goes through a framebuffer of the scene's own, which a

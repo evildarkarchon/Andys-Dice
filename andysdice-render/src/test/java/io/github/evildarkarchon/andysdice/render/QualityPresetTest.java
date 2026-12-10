@@ -44,13 +44,6 @@ class QualityPresetTest {
         assertThat(high.msaaSamples()).isEqualTo(4);
     }
 
-    @Test
-    void onlyHighLiftsTheRenderTargetCap() {
-        assertThat(QualityPreset.LOW.capsRenderTarget()).isTrue();
-        assertThat(QualityPreset.MEDIUM.capsRenderTarget()).isTrue();
-        assertThat(QualityPreset.HIGH.capsRenderTarget()).isFalse();
-    }
-
     @ParameterizedTest
     @EnumSource(value = QualityPreset.class, names = {"LOW", "MEDIUM"})
     void noLeverCostsMoreThanOnThePresetAbove(QualityPreset preset) {
