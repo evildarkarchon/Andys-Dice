@@ -327,6 +327,14 @@ public final class DiceScene implements FrameRenderer {
     }
 
     /**
+     * Removes the Tray so the scene draws only Dice over the clear colour, as a new scene does. For tests that want
+     * an empty scene without Tray shading. Any thread.
+     */
+    void clearTray() {
+        state.updateAndGet(now -> now.withLook(now.diceSet(), null, now.lightRig()));
+    }
+
+    /**
      * Chooses the Dice Set every Die is drawn in (one per Roll, as in the prototypes). Takes effect at the next
      * frame; any thread. Until this is called, it is the built-in fallback, Onyx.
      *
@@ -543,7 +551,15 @@ public final class DiceScene implements FrameRenderer {
     @Override
     public void render(int targetWidth, int targetHeight) {
         // Read once: everything this frame draws comes from the one hand-over (#80).
-        SceneState drawing = state.get();
+        render(targetWidth, targetHeight, state.get());
+    }
+
+    /**
+     * Draws one snapshotted state into the bound render target of this size. {@link RenderThread} reads
+     * {@link #state()} once, fits the render target from that snapshot's Quality Preset, and passes the same
+     * snapshot here so a preset change never tears between target sizing and drawing.
+     */
+    void render(int targetWidth, int targetHeight, SceneState drawing) {
         QualityPreset quality = drawing.qualityPreset();
         // At the preset's render scale and MSAA: into the scene's own framebuffer, resolved and scaled up into the
         // render target at the end, or straight into the target at full scale without MSAA.

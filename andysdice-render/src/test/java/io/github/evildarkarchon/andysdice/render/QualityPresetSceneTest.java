@@ -1,6 +1,7 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.lwjgl.opengl.GL11C.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11C.glGetError;
 
@@ -114,6 +115,51 @@ class QualityPresetSceneTest {
 
         assertThat(changed(low, lowAgain)).as("Low twice").isZero();
         assertThat(changed(high, highAgain)).as("High, then Low, then High").isZero();
+    }
+
+    @Test
+    void renderTargetCapFollowsTheQualityPresetWithoutAnotherResize() throws Exception {
+        // Non-16:9 size past the 2.07 Mpx cap (2.24 Mpx): sqrt(2073600 / 2240000) * (1600, 1400) -> 1539 × 1346.
+        int overWidth = 1600;
+        int overHeight = 1400;
+        int cappedWidth = 1539;
+        int cappedHeight = 1346;
+        try {
+            // Empty scene (no Dice, no Tray) so software Mesa in CI clears and reads back in milliseconds.
+            Still low = capture.take(renderer, () -> {
+                scene.setDice(List.of());
+                scene.clearTray();
+                scene.setQualityPreset(QualityPreset.LOW);
+                renderer.resize(overWidth, overHeight);
+            }).get(20, TimeUnit.SECONDS);
+
+            Still medium = capture.take(renderer, () -> scene.setQualityPreset(QualityPreset.MEDIUM))
+                    .get(20, TimeUnit.SECONDS);
+            Still high = capture.take(renderer, () -> scene.setQualityPreset(QualityPreset.HIGH))
+                    .get(20, TimeUnit.SECONDS);
+            Still backToMedium = capture.take(renderer, () -> scene.setQualityPreset(QualityPreset.MEDIUM))
+                    .get(20, TimeUnit.SECONDS);
+
+            assertThat(low.width()).as("Low caps width").isEqualTo(cappedWidth);
+            assertThat(low.height()).as("Low caps height").isEqualTo(cappedHeight);
+            assertThat((long) low.width() * low.height()).isLessThanOrEqualTo(QualityPreset.MAX_RENDER_TARGET_PIXELS);
+            assertThat(low.width() / (double) low.height())
+                    .isCloseTo(overWidth / (double) overHeight, within(0.002));
+
+            assertThat(medium.width()).as("Medium caps width").isEqualTo(cappedWidth);
+            assertThat(medium.height()).as("Medium caps height").isEqualTo(cappedHeight);
+
+            assertThat(high.width()).as("High lifts the cap without another resize").isEqualTo(overWidth);
+            assertThat(high.height()).as("High lifts the cap without another resize").isEqualTo(overHeight);
+
+            assertThat(backToMedium.width()).as("switching back to Medium re-caps without another resize")
+                    .isEqualTo(cappedWidth);
+            assertThat(backToMedium.height()).as("switching back to Medium re-caps without another resize")
+                    .isEqualTo(cappedHeight);
+        } finally {
+            scene.setTray(BuiltInTrays.defaultTray());
+            renderer.resize(SIZE, SIZE);
+        }
     }
 
     /** Draws a D20 and a D6 of a Dice Set in the Tray, filling much of the frame. */
