@@ -27,10 +27,9 @@ import javafx.scene.Node;
  * {@link TrayCamera} on the playback clock, which the Player can orbit and zoom (#46).
  *
  * <p>It owns everything that touches GL: starting and closing the render thread and watching for its death, the
- * Dice scene, the frame view, the camera with its gestures and aspect fitting, the render-target cap and the
- * slow-GPU watch (ADR-0014), the Quality Preset, and where sound is panned from. To the bench and the first-motion
- * timer it offers narrow hooks instead of those internals: {@link #onFramePresented}, {@link #driver()} and
- * {@link #gpuBench()}.
+ * Dice scene, the frame view, the camera with its gestures and aspect fitting, the slow-GPU watch (ADR-0014), the
+ * Quality Preset, and where sound is panned from. To the bench and the first-motion timer it offers narrow hooks
+ * instead of those internals: {@link #onFramePresented}, {@link #driver()} and {@link #gpuBench()}.
  *
  * <p>Thread contract: started, driven and closed on the JavaFX Application Thread, like the controller that drives
  * it; {@link #gpuBench()} is the exception.
@@ -47,7 +46,6 @@ final class GlTray implements TraySurface, AutoCloseable {
     private final DiceScene scene;
     private final FrameView view;
     private final TrayCamera camera;
-    private final RenderTargetCap.Capping capping;
     private final SlowGpuWatch slowGpu;
     // Read by the slow-GPU watch when it judges a Throw; set on the JavaFX thread.
     private volatile QualityPreset quality = QualityPreset.DEFAULT;
@@ -60,13 +58,11 @@ final class GlTray implements TraySurface, AutoCloseable {
     /** The Throw of a chain in motion at a frame, as the slow-GPU watch tells Throws apart (by chain identity). */
     private record ThrowInMotion(ChainPlayback chain, int throwIndex) {}
 
-    private GlTray(RenderThread renderer, DiceScene scene, FrameView view, TrayCamera camera,
-            RenderTargetCap.Capping capping) {
+    private GlTray(RenderThread renderer, DiceScene scene, FrameView view, TrayCamera camera) {
         this.renderer = renderer;
         this.scene = scene;
         this.view = view;
         this.camera = camera;
-        this.capping = capping;
         // Every frame's GPU time, measured on the render thread, judged per Throw (ADR-0014). It never changes the
         // preset; it only reads it to suggest the one below. Safe before attachSession: no Roll can be submitted
         // until a session attaches.
@@ -104,13 +100,13 @@ final class GlTray implements TraySurface, AutoCloseable {
         RenderThread renderer = RenderThread.start(view.transport(), scene);
         // A render thread that ends before close() is dead, whatever killed it; nothing restarts it (ADR-0002).
         failures.watch(FailureGuard.RENDER_THREAD, renderer.stopped());
-        // The view reports its physical size (and again after a move to a monitor with another scale); the render
-        // target follows it under the cap below High (ADR-0014), and JavaFX scales a capped frame up.
-        RenderTargetCap.Capping capping = RenderTargetCap.capping(renderer::resize, QualityPreset.DEFAULT);
-        view.setOnTargetSizeChanged(capping);
+        // The view reports its physical size (and again after a move to a monitor with another scale) straight to the
+        // render thread, which applies the 2.07 Mpx render-target cap below High (ADR-0014); JavaFX scales a capped
+        // frame up.
+        view.setOnTargetSizeChanged(renderer::resize);
         // The first-run Tray is empty; draw it once so the view isn't blank until the first Roll.
         renderer.requestFrame();
-        return new GlTray(renderer, scene, view, camera, capping);
+        return new GlTray(renderer, scene, view, camera);
     }
 
     @Override
@@ -178,10 +174,10 @@ final class GlTray implements TraySurface, AutoCloseable {
     }
 
     /**
-     * Applies a Quality Preset (ADR-0014): every renderer lever, in one message to the scene, the render-target cap,
-     * which High lifts (the target is resized from the view's last size), and the preset the slow-GPU watch suggests
-     * the one below of. The Settings tab calls this at start-up with the saved preset and whenever the Player picks
-     * another; nothing else does.
+     * Applies a Quality Preset (ADR-0014): hands the preset to the scene (the render thread resolves every lever and
+     * the 2.07 Mpx render-target cap below High atomically on the next frame) and updates the preset the slow-GPU
+     * watch suggests the one below of. The Settings tab calls this at start-up with the saved preset and whenever the
+     * Player picks another; nothing else does.
      *
      * @param preset the Quality Preset
      */
@@ -189,7 +185,6 @@ final class GlTray implements TraySurface, AutoCloseable {
     public void setQualityPreset(QualityPreset preset) {
         quality = Objects.requireNonNull(preset, "preset");
         scene.setQualityPreset(preset);
-        capping.setPreset(preset);
         renderer.requestFrame();
     }
 

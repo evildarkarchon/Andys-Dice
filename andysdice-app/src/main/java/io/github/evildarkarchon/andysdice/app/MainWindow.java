@@ -10,7 +10,8 @@ import javafx.stage.Stage;
  * The app's one window (spec §3.2 "Window"): titled "Andy's Dice", opening at 1280 × 800 logical px, shrunk to
  * at most 90% of the primary screen's usable area and centred on it, with a 960 × 600 minimum (the 340 px sidebar
  * plus a Tray at least 620 px wide). Every size here is in logical pixels; Windows display scaling turns them into
- * physical ones, and only the Tray's render target works in physical pixels ({@link RenderTargetCap}).
+ * physical ones, and only the Tray's render target works in physical pixels ({@link GlTray}; the renderer caps it at
+ * about 2.07 million pixels below High, ADR-0014).
  *
  * <p>The app opens it at the saved bounds and maximised flag (spec §3.6, {@link WindowGeometry}) when they still
  * meet a screen, and writes them back when it closes.

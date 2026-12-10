@@ -76,8 +76,8 @@ import org.joml.Vector3dc;
  * world, as {@code core}'s poses do.
  *
  * <p>How finely all of this is drawn is the {@linkplain #setQualityPreset Quality Preset}'s (ticket #60, ADR-0014):
- * it sets the render scale and MSAA, the shadow map's size and taps, and the engraving's and the volume march's
- * sample counts in one message.
+ * it sets the render-target cap below High, the render scale and MSAA, the shadow map's size and taps, and the
+ * engraving's and the volume march's sample counts in one message.
  *
  * <p>The setters ({@link #setDice}, {@link #setCamera}, {@link #setDiceAndCamera}, {@link #setDiceSet},
  * {@link #setTray}, {@link #setLightRig}, {@link #setLook}, {@link #setLookAndCamera} and {@link #setQualityPreset})
@@ -327,6 +327,14 @@ public final class DiceScene implements FrameRenderer {
     }
 
     /**
+     * Removes the Tray so the scene draws only Dice over the clear colour, as a new scene does. For tests that want
+     * an empty scene without Tray shading. Any thread.
+     */
+    void clearTray() {
+        state.updateAndGet(now -> now.withLook(now.diceSet(), null, now.lightRig()));
+    }
+
+    /**
      * Chooses the Dice Set every Die is drawn in (one per Roll, as in the prototypes). Takes effect at the next
      * frame; any thread. Until this is called, it is the built-in fallback, Onyx.
      *
@@ -395,10 +403,10 @@ public final class DiceScene implements FrameRenderer {
 
     /**
      * Sets every quality lever at once to a Quality Preset's (ADR-0014): the render scale and MSAA samples the scene
-     * is drawn with, the shadow map's size and PCSS tap count, the engraving's parallax sample counts and the
-     * translucent march's samples (this replaces any count a test set by itself). The render-target cap below
-     * High is not the scene's: whoever sizes the render target applies it ({@link QualityPreset#capsRenderTarget()}).
-     * Takes effect at the next frame; any thread. Until this is called it is {@link QualityPreset#HIGH}, full
+     * is drawn with, the shadow map's size and PCSS tap count, the engraving's parallax sample counts, the
+     * translucent march's samples (this replaces any count a test set by itself), and whether the render target is
+     * capped at about 2.07 million physical pixels (applied atomically by {@link RenderThread} before drawing each
+     * frame). Takes effect at the next frame; any thread. Until this is called it is {@link QualityPreset#HIGH}, full
      * quality.
      *
      * <p>A frame drawn at a render scale below 1 or with MSAA goes through a framebuffer of the scene's own, which a
@@ -424,8 +432,9 @@ public final class DiceScene implements FrameRenderer {
     }
 
     /**
-     * Returns what has been handed over for the next frame to draw. For the non-GL tests, which check what each
-     * setter hands over without drawing it. Any thread.
+     * Returns what has been handed over for the next frame to draw. {@link RenderThread} reads this in
+     * {@code drawFrame()} to snapshot {@link SceneState} once before fitting the render target and drawing, and
+     * non-GL tests also use it to inspect what each setter handed over without drawing. Any thread.
      *
      * @return the scene's state now
      */
@@ -543,7 +552,15 @@ public final class DiceScene implements FrameRenderer {
     @Override
     public void render(int targetWidth, int targetHeight) {
         // Read once: everything this frame draws comes from the one hand-over (#80).
-        SceneState drawing = state.get();
+        render(targetWidth, targetHeight, state.get());
+    }
+
+    /**
+     * Draws one snapshotted state into the bound render target of this size. {@link RenderThread} reads
+     * {@link #state()} once, fits the render target from that snapshot's Quality Preset, and passes the same
+     * snapshot here so a preset change never tears between target sizing and drawing.
+     */
+    void render(int targetWidth, int targetHeight, SceneState drawing) {
         QualityPreset quality = drawing.qualityPreset();
         // At the preset's render scale and MSAA: into the scene's own framebuffer, resolved and scaled up into the
         // render target at the end, or straight into the target at full scale without MSAA.

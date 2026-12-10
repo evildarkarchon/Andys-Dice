@@ -1,10 +1,13 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
@@ -39,13 +42,6 @@ class QualityPresetTest {
         assertThat(high.shadowMapPx()).isEqualTo(2048);
         assertThat(high.shadowTaps()).isEqualTo(16);
         assertThat(high.msaaSamples()).isEqualTo(4);
-    }
-
-    @Test
-    void onlyHighLiftsTheRenderTargetCap() {
-        assertThat(QualityPreset.LOW.capsRenderTarget()).isTrue();
-        assertThat(QualityPreset.MEDIUM.capsRenderTarget()).isTrue();
-        assertThat(QualityPreset.HIGH.capsRenderTarget()).isFalse();
     }
 
     @ParameterizedTest
@@ -101,5 +97,80 @@ class QualityPresetTest {
         assertThat(QualityPreset.LOW.displayName()).isEqualTo("Low");
         assertThat(QualityPreset.MEDIUM.displayName()).isEqualTo("Medium");
         assertThat(QualityPreset.HIGH.displayName()).isEqualTo("High");
+    }
+
+    @Test
+    void theRenderTargetCapIsFullHd() {
+        assertThat(QualityPreset.MAX_RENDER_TARGET_PIXELS).isEqualTo(1920L * 1080);
+    }
+
+    @ParameterizedTest
+    @EnumSource(QualityPreset.class)
+    void aTargetAtOrUnderTheCapIsLeftAlone(QualityPreset preset) {
+        assertThat(preset.fitRenderTarget(1, 1)).isEqualTo(new QualityPreset.TargetSize(1, 1));
+        assertThat(preset.fitRenderTarget(940, 682)).isEqualTo(new QualityPreset.TargetSize(940, 682));
+        assertThat(preset.fitRenderTarget(1920, 1080)).isEqualTo(new QualityPreset.TargetSize(1920, 1080));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 100", "100, 0", "-1, 100", "100, -1", "-3000, -3000"})
+    void nonPositiveTargetDimensionsAreRejected(int width, int height) {
+        assertThatThrownBy(() -> new QualityPreset.TargetSize(width, height))
+                .isInstanceOf(IllegalArgumentException.class);
+        for (QualityPreset preset : QualityPreset.values()) {
+            assertThatThrownBy(() -> preset.fitRenderTarget(width, height))
+                    .as("preset %s with %dx%d", preset, width, height)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QualityPreset.class, names = {"LOW", "MEDIUM"})
+    void aMaximisedTrayOnA4kScreenAt150PercentIsCappedKeepingItsAspect(QualityPreset preset) {
+        // ADR-0014's example: about 4.6 Mpx of Tray, 3330 × 1380 physical px.
+        QualityPreset.TargetSize capped = preset.fitRenderTarget(3330, 1380);
+
+        assertThat((long) capped.width() * capped.height())
+                .isLessThanOrEqualTo(QualityPreset.MAX_RENDER_TARGET_PIXELS)
+                .isGreaterThan(QualityPreset.MAX_RENDER_TARGET_PIXELS - 3330);
+        assertThat(capped.width() / (double) capped.height()).isCloseTo(3330 / 1380.0, within(0.002));
+        // sqrt(2073600 / 4595400) = 0.67174…: 2236.89 × 927.002, floored so the product stays under the cap.
+        assertThat(capped).isEqualTo(new QualityPreset.TargetSize(2236, 927));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QualityPreset.class, names = {"LOW", "MEDIUM"})
+    void a16By9TargetOverTheCapComesDownToFullHd(QualityPreset preset) {
+        assertThat(preset.fitRenderTarget(3840, 2160)).isEqualTo(new QualityPreset.TargetSize(1920, 1080));
+    }
+
+    @Test
+    void highLiftsTheRenderTargetCap() {
+        assertThat(QualityPreset.HIGH.fitRenderTarget(3840, 2160))
+                .isEqualTo(new QualityPreset.TargetSize(3840, 2160));
+        assertThat(QualityPreset.HIGH.fitRenderTarget(3330, 1380))
+                .isEqualTo(new QualityPreset.TargetSize(3330, 1380));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"5000000, 2", "2, 5000000", "3000, 3000", "2147483647, 2", "2147483647, 2147483647"})
+    void cappedTargetsNeverExceedThePixelBudgetOrDropBelowOnePixel(int width, int height) {
+        for (QualityPreset preset : new QualityPreset[] {QualityPreset.LOW, QualityPreset.MEDIUM}) {
+            QualityPreset.TargetSize capped = preset.fitRenderTarget(width, height);
+            assertThat(capped.width()).isGreaterThanOrEqualTo(1);
+            assertThat(capped.height()).isGreaterThanOrEqualTo(1);
+            assertThat((long) capped.width() * capped.height())
+                    .isLessThanOrEqualTo(QualityPreset.MAX_RENDER_TARGET_PIXELS);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QualityPreset.class, names = {"LOW", "MEDIUM"})
+    void extremeAspectRatiosClampTheLongerSideToThePixelBudget(QualityPreset preset) {
+        int maxSide = (int) QualityPreset.MAX_RENDER_TARGET_PIXELS;
+        assertThat(preset.fitRenderTarget(Integer.MAX_VALUE, 1))
+                .isEqualTo(new QualityPreset.TargetSize(maxSide, 1));
+        assertThat(preset.fitRenderTarget(1, Integer.MAX_VALUE))
+                .isEqualTo(new QualityPreset.TargetSize(1, maxSide));
     }
 }

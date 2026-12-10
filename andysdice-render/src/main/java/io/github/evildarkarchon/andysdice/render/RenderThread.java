@@ -61,6 +61,12 @@ public final class RenderThread implements AutoCloseable {
     private GpuTimer gpuTimer;
     private boolean transportOpen;
     private boolean rendererReady;
+    // The latest physical view size resize() asked for, or null until the first resize; coalesced before drawing.
+    private QualityPreset.TargetSize viewSize;
+    // The last size asked of target.resize() (before driver clamping), so repeated frames or LOW <-> MEDIUM switches
+    // at the same fitted size do not reallocate the FBO.
+    private QualityPreset.TargetSize targetRequestedSize;
+    // The render target's current actual size (after driver clamping).
     private int width;
     private int height;
 
@@ -126,11 +132,14 @@ public final class RenderThread implements AutoCloseable {
     }
 
     /**
-     * Asks for the render target to become {@code width × height} physical pixels and for a frame at that
-     * size. Any thread; never blocks. Sizes sent faster than frames are drawn coalesce to the latest.
+     * Records the view's latest physical size ({@code width × height} physical pixels) and asks for a frame at that
+     * size. For a {@link DiceScene}, the render thread fits that size to the active {@link QualityPreset}'s
+     * 2.07-million-pixel render-target cap below {@link QualityPreset#HIGH} (ADR-0014) atomically with the preset
+     * snapshot before drawing each frame; other {@link FrameRenderer}s receive the requested size uncapped. Any
+     * thread; never blocks. Sizes sent faster than frames are drawn coalesce to the latest.
      *
-     * @param width the width in pixels; values below 1 are taken as 1
-     * @param height the height in pixels; values below 1 are taken as 1
+     * @param width the width in physical pixels; values below 1 are taken as 1
+     * @param height the height in physical pixels; values below 1 are taken as 1
      */
     public void resize(int width, int height) {
         requestedSize.set(((long) Math.max(1, width) << 32) | Math.max(1, height));
@@ -301,9 +310,10 @@ public final class RenderThread implements AutoCloseable {
     /**
      * Draws on demand until {@link #close()}. Each turn waits for a message (a millisecond while frames are in
      * flight, else up to {@value #IDLE_POLL_MILLIS} ms, which keeps the context's hidden window answering the
-     * system), runs every queued message, pumps the context's window events, applies the latest requested size,
-     * draws one frame if one was requested and the transport can take it, collects whatever GPU times are ready,
-     * and pumps the transport's readbacks.
+     * system), runs every queued message, pumps the context's window events, records the latest requested size,
+     * draws one frame if one was requested and the transport can take it (fitting the render target to the active
+     * Quality Preset's cap for a {@link DiceScene}), collects whatever GPU times are ready, and pumps the
+     * transport's readbacks.
      *
      * <p>Returns only when closed or interrupted; {@link #ended} tells those apart.
      *
@@ -334,8 +344,8 @@ public final class RenderThread implements AutoCloseable {
             if (lost != null) {
                 throw new GlContextLostException("the OpenGL driver reported the context lost: " + lost);
             }
-            applyRequestedSize();
-            boolean wanted = frameRequested.get() && width > 0;
+            recordRequestedSize();
+            boolean wanted = frameRequested.get() && viewSize != null;
             if (wanted && transport.canSubmit()) {
                 // Cleared before drawing, so a request that arrives meanwhile gets a frame of its own.
                 frameRequested.set(false);
@@ -349,28 +359,41 @@ public final class RenderThread implements AutoCloseable {
         }
     }
 
-    private void applyRequestedSize() {
+    private void recordRequestedSize() {
         long size = requestedSize.getAndSet(NO_SIZE);
         if (size == NO_SIZE) {
             return;
         }
-        int w = (int) (size >>> 32);
-        int h = (int) size;
-        if (w != width || h != height) {
-            target.resize(w, h);
-            width = target.width();
-            height = target.height();
-        }
+        viewSize = new QualityPreset.TargetSize((int) (size >>> 32), (int) size);
     }
 
     private void drawFrame() {
+        DiceScene diceScene = renderer instanceof DiceScene scene ? scene : null;
+        DiceScene.SceneState drawing = null;
+        QualityPreset.TargetSize wanted = viewSize;
+        if (diceScene != null) {
+            // Snapshot once: target cap and frame drawing come from the same Quality Preset hand-over.
+            drawing = diceScene.state();
+            wanted = drawing.qualityPreset().fitRenderTarget(viewSize.width(), viewSize.height());
+        }
+        if (!wanted.equals(targetRequestedSize)) {
+            // Reallocate before binding and before gpuTimer.begin(), so FBO resizing never skews GPU timing.
+            target.resize(wanted.width(), wanted.height());
+            targetRequestedSize = wanted;
+            width = target.width();
+            height = target.height();
+        }
         target.bind();
         glViewport(0, 0, width, height);
         boolean timed = gpuTimeListener != null;
         if (timed) {
             gpuTimer.begin();
         }
-        renderer.render(width, height);
+        if (diceScene != null) {
+            diceScene.render(width, height, drawing);
+        } else {
+            renderer.render(width, height);
+        }
         if (timed) {
             gpuTimer.end();
         }

@@ -16,11 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Display scaling (spec §3.2 "Window"): the UI is laid out in logical pixels, while the real Tray's render target
- * follows its physical pixels under the render-target cap, and follows a change of the window's scale, as when it
- * moves to a monitor with another one. The Tray here is the real {@link FrameView} inside Layout C, with no render
- * thread behind it: what it reports goes through the same {@link RenderTargetCap#capping} the app wires to the
- * renderer. No GL.
+ * Display scaling (spec §3.2 "Window"): the UI is laid out in logical pixels, while the real Tray's
+ * {@link FrameView} reports its uncapped physical pixels straight to the renderer, and follows a change of the
+ * window's scale, as when it moves to a monitor with another one. The Tray here is the real {@link FrameView} inside
+ * Layout C, with no render thread behind it: its size listener is wired directly, matching {@link GlTray}. The
+ * 2.07 Mpx render-target cap below High (ADR-0014) is applied inside the render module. No GL.
  */
 class TrayScalingTest {
 
@@ -48,7 +48,7 @@ class TrayScalingTest {
         onFx(() -> {
             view = new FrameView();
             ui = new RollUi(view);
-            view.setOnTargetSizeChanged(RenderTargetCap.capping((w, h) -> told.add(new int[] {w, h})));
+            view.setOnTargetSizeChanged((w, h) -> told.add(new int[] {w, h}));
             stage = new Stage();
             stage.setScene(new Scene(ui, 1280, 800));
             stage.show();
@@ -73,34 +73,38 @@ class TrayScalingTest {
     @Test
     void aMoveToA150PercentMonitorScalesTheRenderTargetButNotTheLayout() throws Exception {
         Seen before = seen();
-        double sidebar = fromFx(() -> ui.sidebar().getWidth());
-
         // What JavaFX does when the window lands on a monitor with another output scale: it sets the render scale.
-        setRenderScale(1.5);
-
         // Logical sizes stay put, give or take JavaFX snapping edges to the new physical pixel grid (1/1.5 px each,
         // and the toolbar and result strip above and below the Tray each snap).
-        Seen after = seen();
-        assertThat(after.width()).isCloseTo(before.width(), within(2 / 1.5));
-        assertThat(after.height()).isCloseTo(before.height(), within(2 / 1.5));
-        assertThat(fromFx(() -> ui.sidebar().getWidth())).isEqualTo(sidebar).isEqualTo(340);
-        // The render target is the Tray's logical pixels as laid out now, at 1.5 physical each.
-        assertThat(after.target()[0]).isEqualTo((int) Math.round(after.width() * 1.5));
-        assertThat(after.target()[1]).isEqualTo((int) Math.round(after.height() * 1.5));
+        Seen after = rescaleAndAssertLayoutAndTarget(1.5, 2 / 1.5);
         assertThat(after.target()[0]).isGreaterThan((int) before.width());
     }
 
     @Test
-    void aBigScaleIsCappedKeepingTheTraysAspect() throws Exception {
-        setRenderScale(3);
+    void aBigScaleReportsUncappedPhysicalPixelsWithoutDisturbingTheLayout() throws Exception {
+        // FrameView reports full uncapped physical pixels straight to the renderer; the render module applies the
+        // 2.07 Mpx cap below High (ADR-0014).
+        Seen after = rescaleAndAssertLayoutAndTarget(3, 2.0);
+        assertThat((long) after.target()[0] * after.target()[1]).isGreaterThan(1920L * 1080);
+    }
 
-        Seen seen = seen();
-        assertThat((long) seen.target()[0] * seen.target()[1]).isLessThanOrEqualTo(RenderTargetCap.MAX_PIXELS);
-        RenderTargetCap.Size expected = RenderTargetCap.fit((int) Math.round(seen.width() * 3),
-                (int) Math.round(seen.height() * 3));
-        assertThat(seen.target()).containsExactly(expected.width(), expected.height());
-        assertThat(seen.target()[0] / (double) seen.target()[1]).isCloseTo(seen.width() / seen.height(),
-                within(0.01));
+    /**
+     * Switches the window to {@code scale} and checks that logical layout stays put within {@code logicalTolerance}
+     * while the reported render target matches the Tray's laid-out logical pixels scaled by {@code scale}.
+     */
+    private Seen rescaleAndAssertLayoutAndTarget(double scale, double logicalTolerance) throws Exception {
+        Seen before = seen();
+        double sidebar = fromFx(() -> ui.sidebar().getWidth());
+
+        setRenderScale(scale);
+
+        Seen after = seen();
+        assertThat(after.width()).isCloseTo(before.width(), within(logicalTolerance));
+        assertThat(after.height()).isCloseTo(before.height(), within(logicalTolerance));
+        assertThat(fromFx(() -> ui.sidebar().getWidth())).isEqualTo(sidebar).isEqualTo(340);
+        assertThat(after.target()[0]).isEqualTo((int) Math.round(after.width() * scale));
+        assertThat(after.target()[1]).isEqualTo((int) Math.round(after.height() * scale));
+        return after;
     }
 
     /** Sets the window's render scale on both axes, then lets the layout settle at it. */
