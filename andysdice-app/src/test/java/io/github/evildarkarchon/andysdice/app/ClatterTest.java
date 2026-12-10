@@ -18,11 +18,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import javafx.scene.AccessibleAttribute;
-import javafx.scene.Node;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.input.KeyCode;
-import javafx.scene.layout.Pane;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -338,14 +335,5 @@ class ClatterTest extends HeadlessUiTest {
         assertThat(fromFx(() -> soundSettings().volume().getValue())).isEqualTo(35);
         assertThat(soundMuted()).isTrue();
         assertThat(soundVolume()).isEqualTo(0.35);
-    }
-
-    private boolean isInSettingsTab(Node section) {
-        Pane content = (Pane) ui().settingsTab().getContent();
-        return content.getChildren().stream()
-                .filter(ScrollPane.class::isInstance)
-                .map(child -> ((ScrollPane) child).getContent())
-                .anyMatch(pane -> pane instanceof SettingsPane settingsPane
-                        && settingsPane.getChildren().contains(section));
     }
 }
