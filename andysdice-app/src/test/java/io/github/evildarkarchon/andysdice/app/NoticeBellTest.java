@@ -309,8 +309,4 @@ class NoticeBellTest extends HeadlessUiTest {
         ui().bell().applyCss();
         return ((SVGPath) ui().bell().getGraphic()).getFill();
     }
-
-    private Notices notices() {
-        return session.notices();
-    }
 }

@@ -3,7 +3,6 @@ package io.github.evildarkarchon.andysdice.app;
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
-import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.sound.AudioSink;
 import io.github.evildarkarchon.andysdice.sound.ImpactObserver;
 import io.github.evildarkarchon.andysdice.sound.LineSink;
@@ -11,7 +10,6 @@ import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
-import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
@@ -37,9 +35,6 @@ final class RollSession implements AutoCloseable {
 
     private final RollController controller;
     private final RollUi ui;
-    private final Notices notices;
-    private final RollEntry entry;
-    private final FastForward fastForward;
     private final Persistence persistence;
     private final SoundOutput sound;
     private final WindowGeometry.Tracker geometry;
@@ -62,82 +57,14 @@ final class RollSession implements AutoCloseable {
         return new Opener(stage, dataFolder, clock, tray, physics);
     }
 
-    private RollSession(RollController controller, RollUi ui, Notices notices, RollEntry entry, FastForward fastForward,
-            Persistence persistence, SoundOutput sound, WindowGeometry.Tracker geometry, Probe probe) {
+    private RollSession(RollController controller, RollUi ui, Persistence persistence, SoundOutput sound,
+            WindowGeometry.Tracker geometry, Probe probe) {
         this.controller = controller;
         this.ui = ui;
-        this.notices = notices;
-        this.entry = entry;
-        this.fastForward = fastForward;
         this.persistence = persistence;
         this.sound = sound;
         this.geometry = geometry;
         this.probe = probe;
-    }
-
-    /**
-     * Wires a Roll UI and its controller.
-     *
-     * @param clock the playback clock, advanced by {@code pulses} in the app and by hand in tests
-     * @param pulses what advances the clock while a Roll plays; the controller starts and stops it
-     * @param physics where pre-simulation runs
-     * @param fxThread runs pre-simulation results on the JavaFX thread ({@code Platform::runLater})
-     * @param generators the Face Value and Release generators (sound variation is for the mixer)
-     * @param throwInto the chosen Tray (ADR-0010), whose shape and materials every Throw is simulated in
-     * @param tray where the Roll is drawn, and the node Layout C shows it in
-     */
-    RollSession(PlaybackClock clock, Pulses pulses, RollController.PhysicsJobs physics, Executor fxThread,
-            Generators generators, Tray throwInto, TraySurface tray) {
-        this(clock, pulses, physics, fxThread, generators, throwInto, tray, new Notices());
-    }
-
-    /**
-     * Wires a Roll UI and its controller around the app's one Notice service, made before the session so that what
-     * start-up posts (a settings file set aside, #54) shows behind the same bell.
-     *
-     * @param clock the playback clock
-     * @param pulses what advances the clock while a Roll plays
-     * @param physics where pre-simulation runs
-     * @param fxThread runs pre-simulation results on the JavaFX thread
-     * @param generators the Face Value and Release generators
-     * @param throwInto the chosen Tray
-     * @param tray where the Roll is drawn
-     * @param notices the app's Notices, which the bell shows
-     */
-    RollSession(PlaybackClock clock, Pulses pulses, RollController.PhysicsJobs physics, Executor fxThread,
-            Generators generators, Tray throwInto, TraySurface tray, Notices notices) {
-        this.notices = Objects.requireNonNull(notices, "notices");
-        Objects.requireNonNull(pulses, "pulses");
-        Objects.requireNonNull(generators, "generators");
-        Objects.requireNonNull(tray, "tray");
-        // The controller talks to the Tray directly; what follows a Roll hears of it from its state snapshots.
-        controller = new RollController(clock, pulses, physics, fxThread,
-                new FaceValueGenerator(generators.faceValues()), generators.releases(), throwInto, tray);
-        ui = new RollUi(tray.node());
-        // The strip is the first to hear of each status; the Roll History, the dice sound and the rest follow it.
-        ui.showStatus(controller.state().status());
-        controller.addStateListener(RollState.statusChanges(ui::showStatus));
-        NoticeBell.attach(ui.bell(), notices);
-        // Enter and the Roll button go through entry (#50): errors on Enter, then roll or queue.
-        entry = new RollEntry(ui, controller);
-        // Ctrl+1 to Ctrl+4, Ctrl+L and Ctrl+R (#62); Ctrl+S is the Saved tab's.
-        KeyboardMap.install(ui);
-        // Shift held alone speeds the clock up (#51); everything that plays follows the clock.
-        fastForward = new FastForward(clock);
-        fastForward.install(ui);
-        this.persistence = null;
-        this.sound = null;
-        this.geometry = null;
-        this.probe = null;
-    }
-
-    /**
-     * Returns Fast-forward, which speeds the playback clock up while Shift is held alone.
-     *
-     * @return the session's Fast-forward
-     */
-    FastForward fastForward() {
-        return fastForward;
     }
 
     /**
@@ -160,51 +87,14 @@ final class RollSession implements AutoCloseable {
     }
 
     /**
-     * Returns the app's Notice service, whose Notices the bell shows. Post to it from any thread.
-     *
-     * @return the Notices
-     */
-    Notices notices() {
-        return notices;
-    }
-
-    /**
-     * Returns entry in the box: the error popup, the Queued Roll and its chip.
-     *
-     * @return the entry wiring Enter and the Roll button go through
-     */
-    RollEntry entry() {
-        return entry;
-    }
-
-    /**
      * Returns the test probe exposing session views and read-only sound/flush handles without leaking internal
      * lifecycle owners ({@link Persistence}, {@link SoundOutput}, {@link SettingsStore}, {@link SettingsPane}, or
      * {@link FastForward}).
      *
      * @return the session's immutable probe
-     * @throws IllegalStateException if this session was not opened via {@link #prepare}
      */
     Probe probe() {
-        if (probe == null) {
-            throw new IllegalStateException("Probe is only available on sessions opened via RollSession.prepare");
-        }
         return probe;
-    }
-
-    /**
-     * Fills the Look tab (#57) and sets the stored look through the controller. Each pick there is set through the
-     * controller too, which draws it on the Tray under the mid-Roll Look rule ({@link RollController#setLook}) and
-     * throws the next Roll into its Tray.
-     *
-     * @param catalogue the Dice Sets and Trays read at start-up, and the Player Files skipped
-     * @param settings the live settings holding the choices
-     * @return the tab's content, already in the Look tab
-     */
-    LookTab attachLook(LookCatalogue catalogue, SettingsStore settings) {
-        LookTab look = new LookTab(catalogue, settings, controller::setLook);
-        ui.lookTab().setContent(look.node());
-        return look;
     }
 
     /**
@@ -219,26 +109,20 @@ final class RollSession implements AutoCloseable {
         }
         closed = true;
         Throwable failure = null;
-        if (geometry != null) {
-            try {
-                geometry.save();
-            } catch (Throwable t) {
-                failure = t;
-            }
+        try {
+            geometry.save();
+        } catch (Throwable t) {
+            failure = t;
         }
-        if (persistence != null) {
-            try {
-                persistence.close();
-            } catch (Throwable t) {
-                failure = record(failure, t);
-            }
+        try {
+            persistence.close();
+        } catch (Throwable t) {
+            failure = record(failure, t);
         }
-        if (sound != null) {
-            try {
-                sound.close();
-            } catch (Throwable t) {
-                failure = record(failure, t);
-            }
+        try {
+            sound.close();
+        } catch (Throwable t) {
+            failure = record(failure, t);
         }
         if (failure instanceof RuntimeException runtime) {
             throw runtime;
@@ -444,8 +328,7 @@ final class RollSession implements AutoCloseable {
 
                 Probe probe = new Probe(notices, entry, history, saved, look, qualityPreset, soundSettings,
                         persistence::flush, sound::muted, sound::volume);
-                return new RollSession(controller, ui, notices, entry, fastForward, persistence, sound, geometry,
-                        probe);
+                return new RollSession(controller, ui, persistence, sound, geometry, probe);
             } catch (Throwable failure) {
                 closeQuietly(persistence, failure);
                 if (sound != null) {

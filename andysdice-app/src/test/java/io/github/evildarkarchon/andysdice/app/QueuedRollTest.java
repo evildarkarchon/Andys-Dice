@@ -235,10 +235,6 @@ class QueuedRollTest extends HeadlessUiTest {
         assertThat(queuedRoll()).isEqualTo(Optional.empty());
     }
 
-    private RollEntry entry() {
-        return session.entry();
-    }
-
     private javafx.scene.control.Label chip() {
         return entry().nextChip();
     }

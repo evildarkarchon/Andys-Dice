@@ -7,75 +7,65 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import javafx.scene.Node;
 import javafx.scene.control.Control;
 import javafx.scene.control.RadioButton;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
  * The Settings tab's Quality Preset (spec §3.2 "Settings tab", ADR-0014): Low, Medium (the default) or High, with
  * no Custom and no per-lever control; the choice is applied at once, saved in {@code settings.properties} under
  * {@link QualityPresetChooser#PRESET} and restored at the next launch, an unknown saved value falls back to Medium,
- * and the slow-GPU Notice never changes it. Each "launch" is a fresh {@link Persistence} and {@link SettingsStore}
- * over the test's data folder.
+ * and the slow-GPU Notice never changes it.
  */
 class QualityPresetSettingTest extends HeadlessUiTest {
 
-    private final List<Notice> persistenceNotices = new CopyOnWriteArrayList<>();
-    private final List<QualityPreset> applied = new CopyOnWriteArrayList<>();
-    private Persistence persistence;
-    private SettingsStore settings;
-    private QualityPresetChooser chooser;
-
-    @AfterEach
-    void closePersistence() {
-        if (persistence != null) {
-            persistence.close();
-        }
+    @Override
+    protected boolean autoOpen() {
+        return false;
     }
 
     @Test
     void theSettingsTabOffersLowMediumAndHighWithMediumAtFirstRun() throws Exception {
-        launch();
+        openApp();
 
-        assertThat(fromFx(() -> chooser.buttons().stream().map(RadioButton::getText).toList()))
+        assertThat(fromFx(() -> qualityPreset().buttons().stream().map(RadioButton::getText).toList()))
                 .containsExactly("Low", "Medium", "High");
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.MEDIUM);
-        assertThat(fromFx(() -> chooser.buttons().get(1).isSelected())).isTrue();
-        assertThat(applied).as("the first run's preset goes to the renderer").containsExactly(QualityPreset.MEDIUM);
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.MEDIUM);
+        assertThat(fromFx(() -> qualityPreset().buttons().get(1).isSelected())).isTrue();
+        assertThat(fromFx(tray::qualityPresets)).as("the first run's preset goes to the renderer")
+                .containsExactly(QualityPreset.MEDIUM);
         // The three choices are the section's only controls: no Custom, no per-lever control.
-        assertThat(fromFx(() -> controlsIn(chooser.section()))).containsExactlyElementsOf(
-                fromFx(() -> List.<Control>copyOf(chooser.buttons())));
-        assertThat(fromFx(() -> isInSettingsTab(chooser.section()))).isTrue();
+        assertThat(fromFx(() -> controlsIn(qualityPreset().section()))).containsExactlyElementsOf(
+                fromFx(() -> List.<Control>copyOf(qualityPreset().buttons())));
+        assertThat(fromFx(() -> isInSettingsTab(qualityPreset().section()))).isTrue();
     }
 
     @Test
     void choosingAPresetAppliesItAndTheNextLaunchRestoresIt() throws Exception {
-        launch();
+        openApp();
 
-        onFx(() -> chooser.buttons().get(2).fire());
+        onFx(() -> qualityPreset().buttons().get(2).fire());
 
-        assertThat(applied).containsExactly(QualityPreset.MEDIUM, QualityPreset.HIGH);
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.HIGH);
-        persistence.flush();
+        assertThat(fromFx(tray::qualityPresets)).containsExactly(QualityPreset.MEDIUM, QualityPreset.HIGH);
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.HIGH);
+        flushPersistence();
         assertThat(Files.readString(settingsFile(), StandardCharsets.UTF_8)).contains("quality.preset=HIGH");
 
-        relaunch();
+        restartApp();
 
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.HIGH);
-        assertThat(applied).containsExactly(QualityPreset.HIGH);
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.HIGH);
+        assertThat(fromFx(tray::qualityPresets)).containsExactly(QualityPreset.HIGH);
     }
 
     @Test
     void choosingThePresetAlreadyChosenChangesNothing() throws Exception {
-        launch();
+        openApp();
 
-        onFx(() -> chooser.buttons().get(1).fire());
+        onFx(() -> qualityPreset().buttons().get(1).fire());
 
-        assertThat(applied).containsExactly(QualityPreset.MEDIUM);
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.MEDIUM);
+        assertThat(fromFx(tray::qualityPresets)).containsExactly(QualityPreset.MEDIUM);
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.MEDIUM);
     }
 
     @Test
@@ -83,11 +73,12 @@ class QualityPresetSettingTest extends HeadlessUiTest {
         Files.writeString(settingsFile(), "#andysdice settings.properties 1\nquality.preset=Ultra\n",
                 StandardCharsets.UTF_8);
 
-        launch();
+        openApp();
+        onFx(() -> {});
 
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.MEDIUM);
-        assertThat(applied).containsExactly(QualityPreset.MEDIUM);
-        assertThat(persistenceNotices).as("a bad value is not a bad file").isEmpty();
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.MEDIUM);
+        assertThat(fromFx(tray::qualityPresets)).containsExactly(QualityPreset.MEDIUM);
+        assertThat(fromFx(() -> List.copyOf(notices().all()))).as("a bad value is not a bad file").isEmpty();
     }
 
     @Test
@@ -95,16 +86,17 @@ class QualityPresetSettingTest extends HeadlessUiTest {
         Files.writeString(settingsFile(), "#andysdice settings.properties 1\nquality.preset=low\n",
                 StandardCharsets.UTF_8);
 
-        launch();
+        openApp();
 
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.LOW);
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.LOW);
+        assertThat(fromFx(tray::qualityPresets)).containsExactly(QualityPreset.LOW);
     }
 
     @Test
     void theSlowGpuNoticeSuggestsALowerPresetButNeverChangesIt() throws Exception {
-        launch();
-        onFx(() -> chooser.buttons().get(2).fire());
-        SlowGpuWatch watch = new SlowGpuWatch(session.notices()::post, chooser::selected);
+        openApp();
+        onFx(() -> qualityPreset().buttons().get(2).fire());
+        SlowGpuWatch watch = new SlowGpuWatch(notices()::post, qualityPreset()::selected);
 
         onFx(() -> {
             watch.showing("a Throw");
@@ -114,29 +106,12 @@ class QualityPresetSettingTest extends HeadlessUiTest {
             watch.showing(null);
         });
 
-        assertThat(fromFx(() -> session.notices().all().stream().map(Notice::detail).toList()))
+        assertThat(fromFx(() -> notices().all().stream().map(Notice::detail).toList()))
                 .singleElement().asString().contains("Medium Quality Preset");
-        assertThat(fromFx(() -> chooser.selected())).isEqualTo(QualityPreset.HIGH);
-        assertThat(applied).containsExactly(QualityPreset.MEDIUM, QualityPreset.HIGH);
-        persistence.flush();
+        assertThat(fromFx(() -> qualityPreset().selected())).isEqualTo(QualityPreset.HIGH);
+        assertThat(fromFx(tray::qualityPresets)).containsExactly(QualityPreset.MEDIUM, QualityPreset.HIGH);
+        flushPersistence();
         assertThat(Files.readString(settingsFile(), StandardCharsets.UTF_8)).contains("quality.preset=HIGH");
-    }
-
-    /** Starts this launch's persistence and puts the chooser in the Settings tab, as the app does. */
-    private void launch() throws Exception {
-        persistence = new Persistence(dataFolder, persistenceNotices::add);
-        settings = new SettingsStore(persistence);
-        onFx(() -> chooser = QualityPresetChooser.attach(SettingsPane.install(ui()), settings, applied::add));
-    }
-
-    /** Ends this launch and starts the next over the same folder, in a fresh Roll UI's Settings tab. */
-    private void relaunch() throws Exception {
-        persistence.close();
-        applied.clear();
-        persistence = new Persistence(dataFolder, persistenceNotices::add);
-        settings = new SettingsStore(persistence);
-        onFx(() -> chooser = QualityPresetChooser.attach(
-                SettingsPane.install(new RollUi(new javafx.scene.layout.Region())), settings, applied::add));
     }
 
     private Path settingsFile() {

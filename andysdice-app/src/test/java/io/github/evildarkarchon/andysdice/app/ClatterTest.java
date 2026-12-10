@@ -8,22 +8,21 @@ import io.github.evildarkarchon.andysdice.sound.Impact;
 import io.github.evildarkarchon.andysdice.sound.ImpactObserver;
 import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundCategory;
-import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
 import io.github.evildarkarchon.andysdice.sound.TraySounds;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
-import java.util.SplittableRandom;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import javafx.scene.AccessibleAttribute;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.input.KeyCode;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import javafx.scene.layout.Pane;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,13 +38,26 @@ class ClatterTest extends HeadlessUiTest {
      */
     private final AtomicLong now = new AtomicLong();
     private final FakeOpener opener = new FakeOpener();
-    private Persistence persistence;
-    private SettingsStore settings;
-    private SoundOutput output;
-    private SettingsPane settingsPane;
-    private SoundSettings controls;
     /** Every impact the mixer has started, as the audio thread renders it. */
     private final List<Impact> impacts = new CopyOnWriteArrayList<>();
+
+    @Override
+    protected boolean autoOpen() {
+        return false;
+    }
+
+    @Override
+    protected void configureSession(RollSession.Opener sessionOpener) {
+        now.set(0);
+        // Before the follower's own listener, so it stamps each advance with the time it moved to.
+        clock.addListener(c -> now.set(Math.round(c.time() * 1e9)));
+        sessionOpener.adapters(a -> a.withAudio(opener, now::get, new ImpactObserver() {
+            @Override
+            public void started(Impact impact) {
+                impacts.add(impact);
+            }
+        }));
+    }
 
     /** A sink that keeps every block, queues nothing and can be told to fail. */
     private final class FakeSink implements AudioSink {
@@ -104,37 +116,10 @@ class ClatterTest extends HeadlessUiTest {
         }
     }
 
-    @BeforeEach
-    void prepareSound() {
-        persistence = new Persistence(dataFolder, notice -> {});
-        settings = new SettingsStore(persistence);
-    }
-
-    /** Starts the sound as the app does, on the stand-ins, and waits for its start-up try of the device. */
-    private void startSound() throws Exception {
-        onFx(() -> {
-            // Before the follower's own listener, so it stamps each advance with the time it moved to.
-            clock.addListener(c -> now.set(Math.round(c.time() * 1e9)));
-            output = Clatter.output(clock, new SplittableRandom(5), opener, session.notices(), now::get,
-                    new ImpactObserver() {
-                        @Override
-                        public void started(Impact impact) {
-                            impacts.add(impact);
-                        }
-                    });
-            Clatter.attach(session.controller(), output);
-            settingsPane = SettingsPane.install(ui());
-            controls = SoundSettings.attach(settingsPane, settings, output);
-        });
+    /** Opens the app and waits for the sound output's start-up try of the device. */
+    private void openAndAwaitAudioProbe() throws Exception {
+        openApp();
         assertThat(await(() -> opener.attempts.get() == 1, Duration.ofSeconds(10))).isTrue();
-    }
-
-    @AfterEach
-    void stopSound() {
-        if (output != null) {
-            output.close();
-        }
-        persistence.close();
     }
 
     private boolean lineClosed(int index) {
@@ -167,6 +152,7 @@ class ClatterTest extends HeadlessUiTest {
 
     @Test
     void eachThrowOfTheChainIsQueuedAtTheClockTimeItsReleasePlays() throws Exception {
+        openAndAwaitAudioProbe();
         faces.then(1, 4, 5);
         simulator.clatter = true;
         List<SoundThrow> queued = new CopyOnWriteArrayList<>();
@@ -193,14 +179,9 @@ class ClatterTest extends HeadlessUiTest {
         assertThat(queued.get(1).kinds()).containsExactly(DieKind.D6);
     }
 
-    /** Fills the Look tab as start-up does, over this test's settings. */
-    private LookTab attachLook() throws Exception {
-        return fromFx(() -> session.attachLook(LookCatalogue.load(dataFolder, session.notices()::post), settings));
-    }
-
     /** Picks a Tray in the Look tab, as the Player's click does. */
-    private void pickTray(LookTab look, String name) throws Exception {
-        onFx(() -> look.trayButtons().stream().filter(b -> b.getAccessibleText().startsWith("Tray " + name))
+    private void pickTray(String name) throws Exception {
+        onFx(() -> look().trayButtons().stream().filter(b -> b.getAccessibleText().startsWith("Tray " + name))
                 .findFirst().orElseThrow().fire());
     }
 
@@ -211,18 +192,17 @@ class ClatterTest extends HeadlessUiTest {
 
     @Test
     void aRollSoundsLikeTheTrayItWasThrownIntoWhateverTrayIsPickedWhileItPreSimulatesOrPlays() throws Exception {
-        LookTab look = attachLook();
-        startSound();
+        openAndAwaitAudioProbe();
         simulator.clatter = true;
         physics.setHolding(true);
 
         // Thrown into the first-run Tray, Green felt; Leather hexagon is picked while it pre-simulates.
         roll("2d6");
-        pickTray(look, "Leather hexagon");
+        pickTray("Leather hexagon");
         onFx(physics::finish);
         // Then Walnut board while its Dice move.
         advance(FRAME);
-        pickTray(look, "Walnut board");
+        pickTray("Walnut board");
         playToRestHeard();
 
         assertThat(await(() -> lineClosed(1), Duration.ofSeconds(10))).isTrue();
@@ -242,7 +222,7 @@ class ClatterTest extends HeadlessUiTest {
 
     @Test
     void aRollIsHeardOnALineOpenedForItAndClosedAfterTheLastTail() throws Exception {
-        startSound();
+        openAndAwaitAudioProbe();
         simulator.clatter = true;
 
         roll("2d6");
@@ -255,7 +235,7 @@ class ClatterTest extends HeadlessUiTest {
 
     @Test
     void onlyContactsMakeSoundTheReleaseThePickupAndTheUiAreSilent() throws Exception {
-        startSound();
+        openAndAwaitAudioProbe();
         // No contacts: a Release, a Reroll Throw's pickup and the Dice's flight make no sound.
         faces.then(1, 4);
         roll("1d6rr1");
@@ -263,7 +243,7 @@ class ClatterTest extends HeadlessUiTest {
         // Nor does the UI.
         onFx(() -> ui().dieButtons().getFirst().fire());
         onFx(() -> ui().tabs().getSelectionModel().select(ui().settingsTab()));
-        onFx(() -> controls.mute().fire());
+        onFx(() -> soundSettings().mute().fire());
 
         assertThat(fromFx(() -> rollState().status())).isInstanceOf(RollStatus.Rested.class);
         assertThat(opener.attempts.get()).as("only the start-up try of the device").isEqualTo(1);
@@ -272,7 +252,7 @@ class ClatterTest extends HeadlessUiTest {
     @Test
     void noDeviceGivesSilenceAndOneNoticeAndIsTriedAgainAtTheNextThrow() throws Exception {
         opener.noDevice = true;
-        startSound();
+        openAndAwaitAudioProbe();
         simulator.clatter = true;
 
         roll("1d6");
@@ -281,14 +261,14 @@ class ClatterTest extends HeadlessUiTest {
         playToRest();
 
         assertThat(await(() -> opener.attempts.get() == 3, Duration.ofSeconds(10))).isTrue();
-        List<Notice> notices = fromFx(() -> List.copyOf(session.notices().all()));
+        List<Notice> notices = fromFx(() -> List.copyOf(notices().all()));
         assertThat(notices).extracting(Notice::title).containsExactly(Clatter.NO_DEVICE_TITLE);
         assertThat(opener.sinks).isEmpty();
     }
 
     @Test
     void aDeviceThatFailsMidRunIsRetriedSilentlyAtTheNextThrow() throws Exception {
-        startSound();
+        openAndAwaitAudioProbe();
         simulator.clatter = true;
         opener.failNextAfter = 1;
 
@@ -300,64 +280,72 @@ class ClatterTest extends HeadlessUiTest {
 
         assertThat(await(() -> lineClosed(2), Duration.ofSeconds(10))).isTrue();
         assertThat(opener.sinks.get(2).heardSomething()).isTrue();
-        assertThat(fromFx(() -> List.copyOf(session.notices().all()))).isEmpty();
+        assertThat(fromFx(() -> List.copyOf(notices().all()))).isEmpty();
     }
 
     @Test
     void theSettingsTabHasMuteAndVolumeUnmutedAtSeventyPercentByDefault() throws Exception {
-        startSound();
+        openAndAwaitAudioProbe();
 
-        assertThat(fromFx(() -> settingsPane.getChildren())).contains(controls.node());
-        assertThat(fromFx(() -> controls.node().getChildren())).contains(controls.mute());
-        assertThat(fromFx(() -> ((Label) controls.node().getChildren().getFirst()).getText())).isEqualTo("Sound");
-        assertThat(fromFx(() -> controls.mute().isSelected())).isFalse();
-        assertThat(fromFx(() -> controls.volume().getValue())).isEqualTo(70);
-        assertThat(fromFx(() -> controls.volumeText().getText())).isEqualTo("70%");
-        assertThat(output.muted()).isFalse();
-        assertThat(output.volume()).isEqualTo(0.7);
+        assertThat(fromFx(() -> isInSettingsTab(soundSettings().node()))).isTrue();
+        assertThat(fromFx(() -> soundSettings().node().getChildren())).contains(soundSettings().mute());
+        assertThat(fromFx(() -> ((Label) soundSettings().node().getChildren().getFirst()).getText()))
+                .isEqualTo("Sound");
+        assertThat(fromFx(() -> soundSettings().mute().isSelected())).isFalse();
+        assertThat(fromFx(() -> soundSettings().volume().getValue())).isEqualTo(70);
+        assertThat(fromFx(() -> soundSettings().volumeText().getText())).isEqualTo("70%");
+        assertThat(soundMuted()).isFalse();
+        assertThat(soundVolume()).isEqualTo(0.7);
     }
 
     @Test
     void muteAndVolumeHaveAccessibleNamesAndWorkFromTheKeyboardAndAreSaved() throws Exception {
-        startSound();
+        openAndAwaitAudioProbe();
         onFx(() -> ui().tabs().getSelectionModel().select(ui().settingsTab()));
         pulse(stage.getScene());
 
-        assertThat(fromFx(() -> controls.mute().queryAccessibleAttribute(AccessibleAttribute.TEXT)))
+        assertThat(fromFx(() -> soundSettings().mute().queryAccessibleAttribute(AccessibleAttribute.TEXT)))
                 .isEqualTo("Mute sound");
-        assertThat(fromFx(() -> controls.volume().queryAccessibleAttribute(AccessibleAttribute.TEXT)))
+        assertThat(fromFx(() -> soundSettings().volume().queryAccessibleAttribute(AccessibleAttribute.TEXT)))
                 .isEqualTo("Volume");
-        assertThat(fromFx(() -> controls.mute().isFocusTraversable() && controls.volume().isFocusTraversable()))
-                .isTrue();
+        assertThat(fromFx(() -> soundSettings().mute().isFocusTraversable()
+                && soundSettings().volume().isFocusTraversable())).isTrue();
 
-        onFx(() -> controls.mute().requestFocus());
+        onFx(() -> soundSettings().mute().requestFocus());
         onFx(() -> robot().keyType(KeyCode.SPACE));
-        onFx(() -> controls.volume().requestFocus());
+        onFx(() -> soundSettings().volume().requestFocus());
         onFx(() -> robot().keyType(KeyCode.LEFT));
         onFx(() -> robot().keyType(KeyCode.LEFT));
 
-        assertThat(fromFx(() -> controls.mute().isSelected())).isTrue();
-        assertThat(fromFx(() -> controls.volume().getValue())).isEqualTo(60);
-        assertThat(fromFx(() -> controls.volumeText().getText())).isEqualTo("60%");
-        assertThat(output.muted()).isTrue();
-        assertThat(output.volume()).isEqualTo(0.6);
-        persistence.flush();
+        assertThat(fromFx(() -> soundSettings().mute().isSelected())).isTrue();
+        assertThat(fromFx(() -> soundSettings().volume().getValue())).isEqualTo(60);
+        assertThat(fromFx(() -> soundSettings().volumeText().getText())).isEqualTo("60%");
+        assertThat(soundMuted()).isTrue();
+        assertThat(soundVolume()).isEqualTo(0.6);
+        flushPersistence();
         List<String> file = Files.readAllLines(dataFolder.resolve(Settings.FILE.name()), StandardCharsets.UTF_8);
         assertThat(file).contains("sound.muted=true", "sound.volume=60");
     }
 
     @Test
     void savedMuteAndVolumeAreRestoredAtStartUp() throws Exception {
-        onFx(() -> {
-            settings.set(Clatter.MUTED, true);
-            settings.set(Clatter.VOLUME, 35);
-        });
+        Files.writeString(dataFolder.resolve(Settings.FILE_NAME),
+                "#andysdice settings.properties 1\nsound.muted=true\nsound.volume=35\n", StandardCharsets.UTF_8);
 
-        startSound();
+        openAndAwaitAudioProbe();
 
-        assertThat(fromFx(() -> controls.mute().isSelected())).isTrue();
-        assertThat(fromFx(() -> controls.volume().getValue())).isEqualTo(35);
-        assertThat(output.muted()).isTrue();
-        assertThat(output.volume()).isEqualTo(0.35);
+        assertThat(fromFx(() -> soundSettings().mute().isSelected())).isTrue();
+        assertThat(fromFx(() -> soundSettings().volume().getValue())).isEqualTo(35);
+        assertThat(soundMuted()).isTrue();
+        assertThat(soundVolume()).isEqualTo(0.35);
+    }
+
+    private boolean isInSettingsTab(Node section) {
+        Pane content = (Pane) ui().settingsTab().getContent();
+        return content.getChildren().stream()
+                .filter(ScrollPane.class::isInstance)
+                .map(child -> ((ScrollPane) child).getContent())
+                .anyMatch(pane -> pane instanceof SettingsPane settingsPane
+                        && settingsPane.getChildren().contains(section));
     }
 }
