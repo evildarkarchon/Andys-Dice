@@ -432,8 +432,9 @@ public final class DiceScene implements FrameRenderer {
     }
 
     /**
-     * Returns what has been handed over for the next frame to draw. For the non-GL tests, which check what each
-     * setter hands over without drawing it. Any thread.
+     * Returns what has been handed over for the next frame to draw. {@link RenderThread} reads this in
+     * {@code drawFrame()} to snapshot {@link SceneState} once before fitting the render target and drawing, and
+     * non-GL tests also use it to inspect what each setter handed over without drawing. Any thread.
      *
      * @return the scene's state now
      */

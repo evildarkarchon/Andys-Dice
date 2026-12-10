@@ -186,14 +186,16 @@ public enum QualityPreset {
         double scale = Math.sqrt(MAX_RENDER_TARGET_PIXELS / (double) pixels);
         int w = Math.max(1, (int) Math.floor(width * scale));
         int h = Math.max(1, (int) Math.floor(height * scale));
-        // Floating-point rounding or clamping one side to 1 can leave the product above the cap; trim the longer side.
-        while ((long) w * h > MAX_RENDER_TARGET_PIXELS) {
+        // Floating-point rounding or clamping one side to 1 can leave the product above the cap; clamp the longer
+        // side directly in O(1).
+        if ((long) w * h > MAX_RENDER_TARGET_PIXELS) {
             if (w >= h) {
-                w--;
+                w = Math.max(1, (int) (MAX_RENDER_TARGET_PIXELS / h));
             } else {
-                h--;
+                h = Math.max(1, (int) (MAX_RENDER_TARGET_PIXELS / w));
             }
         }
+        assert (long) w * h <= MAX_RENDER_TARGET_PIXELS : w + " x " + h + " exceeds " + MAX_RENDER_TARGET_PIXELS;
         return new TargetSize(w, h);
     }
 

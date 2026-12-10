@@ -73,39 +73,38 @@ class TrayScalingTest {
     @Test
     void aMoveToA150PercentMonitorScalesTheRenderTargetButNotTheLayout() throws Exception {
         Seen before = seen();
-        double sidebar = fromFx(() -> ui.sidebar().getWidth());
-
         // What JavaFX does when the window lands on a monitor with another output scale: it sets the render scale.
-        setRenderScale(1.5);
-
         // Logical sizes stay put, give or take JavaFX snapping edges to the new physical pixel grid (1/1.5 px each,
         // and the toolbar and result strip above and below the Tray each snap).
-        Seen after = seen();
-        assertThat(after.width()).isCloseTo(before.width(), within(2 / 1.5));
-        assertThat(after.height()).isCloseTo(before.height(), within(2 / 1.5));
-        assertThat(fromFx(() -> ui.sidebar().getWidth())).isEqualTo(sidebar).isEqualTo(340);
-        // The render target is the Tray's logical pixels as laid out now, at 1.5 physical each.
-        assertThat(after.target()[0]).isEqualTo((int) Math.round(after.width() * 1.5));
-        assertThat(after.target()[1]).isEqualTo((int) Math.round(after.height() * 1.5));
+        Seen after = rescaleAndAssertLayoutAndTarget(1.5, 2 / 1.5);
         assertThat(after.target()[0]).isGreaterThan((int) before.width());
     }
 
     @Test
     void aBigScaleReportsUncappedPhysicalPixelsWithoutDisturbingTheLayout() throws Exception {
+        // FrameView reports full uncapped physical pixels straight to the renderer; the render module applies the
+        // 2.07 Mpx cap below High (ADR-0014).
+        Seen after = rescaleAndAssertLayoutAndTarget(3, 2.0);
+        assertThat((long) after.target()[0] * after.target()[1]).isGreaterThan(1920L * 1080);
+    }
+
+    /**
+     * Switches the window to {@code scale} and checks that logical layout stays put within {@code logicalTolerance}
+     * while the reported render target matches the Tray's laid-out logical pixels scaled by {@code scale}.
+     */
+    private Seen rescaleAndAssertLayoutAndTarget(double scale, double logicalTolerance) throws Exception {
         Seen before = seen();
         double sidebar = fromFx(() -> ui.sidebar().getWidth());
 
-        setRenderScale(3);
+        setRenderScale(scale);
 
         Seen after = seen();
-        assertThat(after.width()).isCloseTo(before.width(), within(2.0));
-        assertThat(after.height()).isCloseTo(before.height(), within(2.0));
+        assertThat(after.width()).isCloseTo(before.width(), within(logicalTolerance));
+        assertThat(after.height()).isCloseTo(before.height(), within(logicalTolerance));
         assertThat(fromFx(() -> ui.sidebar().getWidth())).isEqualTo(sidebar).isEqualTo(340);
-        // FrameView reports full uncapped physical pixels straight to the renderer; the render module applies the
-        // 2.07 Mpx cap below High (ADR-0014).
-        assertThat(after.target()[0]).isEqualTo((int) Math.round(after.width() * 3));
-        assertThat(after.target()[1]).isEqualTo((int) Math.round(after.height() * 3));
-        assertThat((long) after.target()[0] * after.target()[1]).isGreaterThan(1920L * 1080);
+        assertThat(after.target()[0]).isEqualTo((int) Math.round(after.width() * scale));
+        assertThat(after.target()[1]).isEqualTo((int) Math.round(after.height() * scale));
+        return after;
     }
 
     /** Sets the window's render scale on both axes, then lets the layout settle at it. */
