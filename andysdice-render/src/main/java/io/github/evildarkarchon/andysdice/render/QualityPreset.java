@@ -7,8 +7,8 @@ import java.util.Optional;
  * with no Custom and no per-lever control. Each sets every one of the renderer's quality levers at once: ADR-0002's
  * render scale, MSAA samples and shadow quality (the shadow map's size and its filter's tap count, ADR-0010), the
  * engraving's parallax occlusion sample counts (ADR-0008) and the translucent march's samples (ADR-0009). Below High
- * the render target is also capped at about 2.07 million pixels before render scale applies; the app applies that
- * cap, as it is what sizes the render target ({@link #capsRenderTarget()}).
+ * the render target is also capped at about 2.07 million pixels before render scale applies; the render thread applies
+ * that cap atomically with the rest of the preset when drawing a {@link DiceScene}.
  *
  * <p>High is full quality, the numbers the prototypes were judged at. Medium is defined as whatever meets ADR-0014's
  * 0.5 ms budget in {@code --bench} (ticket #61) and Low is for weaker integrated GPUs; the lever values below are
@@ -99,7 +99,7 @@ public enum QualityPreset {
      *
      * @return a scale in (0, 1]
      */
-    public double renderScale() {
+    double renderScale() {
         return renderScale;
     }
 
@@ -108,7 +108,7 @@ public enum QualityPreset {
      *
      * @return 0 for no multisampling, else the sample count (the driver may cap it)
      */
-    public int msaaSamples() {
+    int msaaSamples() {
         return msaaSamples;
     }
 
@@ -117,7 +117,7 @@ public enum QualityPreset {
      *
      * @return texels per side
      */
-    public int shadowMapPx() {
+    int shadowMapPx() {
         return shadowMapPx;
     }
 
@@ -127,7 +127,7 @@ public enum QualityPreset {
      *
      * @return 1 to 16, the size of {@code shadow.glsl}'s Poisson disc
      */
-    public int shadowTaps() {
+    int shadowTaps() {
         return shadowTaps;
     }
 
@@ -136,7 +136,7 @@ public enum QualityPreset {
      *
      * @return the sample count at normal incidence
      */
-    public int parallaxMinSamples() {
+    int parallaxMinSamples() {
         return parallaxMinSamples;
     }
 
@@ -145,7 +145,7 @@ public enum QualityPreset {
      *
      * @return the sample count at grazing incidence, at most 64
      */
-    public int parallaxMaxSamples() {
+    int parallaxMaxSamples() {
         return parallaxMaxSamples;
     }
 
@@ -154,7 +154,7 @@ public enum QualityPreset {
      *
      * @return the march's sample count
      */
-    public int parallaxShadowSamples() {
+    int parallaxShadowSamples() {
         return parallaxShadowSamples;
     }
 
@@ -163,17 +163,8 @@ public enum QualityPreset {
      *
      * @return 1 to {@value DiceScene#MAX_VOLUME_STEPS}
      */
-    public int volumeSteps() {
+    int volumeSteps() {
         return volumeSteps;
-    }
-
-    /**
-     * Tells whether the render target is capped at about 2.07 million pixels under this preset (ADR-0014).
-     *
-     * @return true below High
-     */
-    public boolean capsRenderTarget() {
-        return capsRenderTarget;
     }
 
     /**
