@@ -49,15 +49,16 @@ final class SmokeTest {
     }
 
     /**
-     * Rolls {@link #EXPRESSION} on the started app and calls {@code exit} once it is over: with 0 when the Dice
+     * Rolls {@link #EXPRESSION} on the started session and calls {@code exit} once it is over: with 0 when the Dice
      * came to rest and the Roll Result was shown, with {@link #FAILED} otherwise.
      *
-     * @param skeleton the started app
+     * @param session the open Roll session
      * @param exit called once, on the JavaFX Application Thread, with the smoke test's exit status
      */
-    static void run(Skeleton skeleton, IntConsumer exit) {
+    static void run(RollSession session, IntConsumer exit) {
+        Objects.requireNonNull(session, "session");
         Objects.requireNonNull(exit, "exit");
-        RollController controller = skeleton.session().controller();
+        RollController controller = session.controller();
         boolean[] done = {false};
         IntConsumer finish = status -> {
             if (!done[0]) {

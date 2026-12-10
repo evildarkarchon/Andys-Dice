@@ -2,6 +2,7 @@ package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.expression.RollExpression;
 import java.time.Duration;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
@@ -34,16 +35,18 @@ final class FirstMotion {
      * screen: the first frame presented once the Roll's state snapshot says it is Playing. It uses the GL Tray's
      * frame-presented callback until then, and types and presses Enter in the Roll session's box.
      *
-     * @param skeleton the started app, idle
+     * @param session the open Roll session, idle
+     * @param glTray the GL Tray drawing the session
      * @param parsed the Roll Expression, parsed, so Enter on its text rolls it rather than showing an error
      * @return the time from Enter to the first motion; completed exceptionally if the app hasn't settled (a Roll
      *     under way or queued, or the camera still moving), the Roll fails, or it takes longer than {@link #TIMEOUT}
      */
-    static CompletableFuture<Duration> time(Skeleton skeleton, RollExpression parsed) {
+    static CompletableFuture<Duration> time(RollSession session, GlTray glTray, RollExpression parsed) {
+        Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(glTray, "glTray");
+        Objects.requireNonNull(parsed, "parsed");
         CompletableFuture<Duration> timed = new CompletableFuture<>();
         String expression = parsed.source();
-        RollSession session = skeleton.session();
-        GlTray tray = skeleton.glTray();
         if (!session.controller().state().settled()) {
             // Enter would make it the Queued Roll, or a frame of what is still moving could be taken for its first.
             timed.completeExceptionally(new IllegalStateException("can't time " + expression
@@ -53,7 +56,7 @@ final class FirstMotion {
         long[] entered = new long[1];
         // Set once the Roll's status is Playing: by then the Tray has its chain, at its first Release.
         boolean[] playing = new boolean[1];
-        tray.onFramePresented(() -> {
+        glTray.onFramePresented(() -> {
             // The app was settled, so the first frame shown once the Roll plays is drawn from its chain. Playing is
             // published on this thread right after the Tray asked for that frame, so no frame of it is shown before.
             if (playing[0]) {
@@ -75,7 +78,7 @@ final class FirstMotion {
             }
         }));
         // Through the JavaFX thread, which owns the listener: a timeout completes the timing on a timer thread.
-        timed.whenComplete((duration, error) -> Platform.runLater(() -> tray.onFramePresented(null)));
+        timed.whenComplete((duration, error) -> Platform.runLater(() -> glTray.onFramePresented(null)));
 
         TextField box = session.ui().expressionBox();
         box.setText(expression);
