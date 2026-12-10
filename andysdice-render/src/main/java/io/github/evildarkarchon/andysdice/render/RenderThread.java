@@ -61,6 +61,14 @@ public final class RenderThread implements AutoCloseable {
     private GpuTimer gpuTimer;
     private boolean transportOpen;
     private boolean rendererReady;
+    // The latest physical view size resize() asked for; coalesced before drawing.
+    private int viewWidth;
+    private int viewHeight;
+    // The last size asked of target.resize() (before driver clamping), so repeated frames or LOW <-> MEDIUM switches
+    // at the same fitted size do not reallocate the FBO.
+    private int targetRequestedWidth;
+    private int targetRequestedHeight;
+    // The render target's current actual size (after driver clamping).
     private int width;
     private int height;
 
@@ -334,8 +342,8 @@ public final class RenderThread implements AutoCloseable {
             if (lost != null) {
                 throw new GlContextLostException("the OpenGL driver reported the context lost: " + lost);
             }
-            applyRequestedSize();
-            boolean wanted = frameRequested.get() && width > 0;
+            recordRequestedSize();
+            boolean wanted = frameRequested.get() && viewWidth > 0;
             if (wanted && transport.canSubmit()) {
                 // Cleared before drawing, so a request that arrives meanwhile gets a frame of its own.
                 frameRequested.set(false);
@@ -349,28 +357,46 @@ public final class RenderThread implements AutoCloseable {
         }
     }
 
-    private void applyRequestedSize() {
+    private void recordRequestedSize() {
         long size = requestedSize.getAndSet(NO_SIZE);
         if (size == NO_SIZE) {
             return;
         }
-        int w = (int) (size >>> 32);
-        int h = (int) size;
-        if (w != width || h != height) {
-            target.resize(w, h);
-            width = target.width();
-            height = target.height();
-        }
+        viewWidth = (int) (size >>> 32);
+        viewHeight = (int) size;
     }
 
     private void drawFrame() {
+        DiceScene diceScene = renderer instanceof DiceScene scene ? scene : null;
+        DiceScene.SceneState drawing = null;
+        int wantedWidth = viewWidth;
+        int wantedHeight = viewHeight;
+        if (diceScene != null) {
+            // Snapshot once: target cap and frame drawing come from the same Quality Preset hand-over.
+            drawing = diceScene.state();
+            QualityPreset.TargetSize fitted = drawing.qualityPreset().fitRenderTarget(viewWidth, viewHeight);
+            wantedWidth = fitted.width();
+            wantedHeight = fitted.height();
+        }
+        if (wantedWidth != targetRequestedWidth || wantedHeight != targetRequestedHeight) {
+            // Reallocate before binding and before gpuTimer.begin(), so FBO resizing never skews GPU timing.
+            target.resize(wantedWidth, wantedHeight);
+            targetRequestedWidth = wantedWidth;
+            targetRequestedHeight = wantedHeight;
+            width = target.width();
+            height = target.height();
+        }
         target.bind();
         glViewport(0, 0, width, height);
         boolean timed = gpuTimeListener != null;
         if (timed) {
             gpuTimer.begin();
         }
-        renderer.render(width, height);
+        if (diceScene != null) {
+            diceScene.render(width, height, drawing);
+        } else {
+            renderer.render(width, height);
+        }
         if (timed) {
             gpuTimer.end();
         }

@@ -36,6 +36,28 @@ public enum QualityPreset {
     /** The preset of a first run, and of a settings file whose preset can't be read (ADR-0014). */
     public static final QualityPreset DEFAULT = MEDIUM;
 
+    /**
+     * Full HD pixel budget (about 2.07 million physical pixels) that caps the render target below {@link #HIGH},
+     * before render scale applies (ADR-0014).
+     */
+    static final long MAX_RENDER_TARGET_PIXELS = 1920L * 1080;
+
+    /**
+     * A validated render-target size in physical pixels.
+     *
+     * @param width the width in pixels, at least 1
+     * @param height the height in pixels, at least 1
+     */
+    record TargetSize(int width, int height) {
+
+        TargetSize {
+            if (width < 1 || height < 1) {
+                throw new IllegalArgumentException(
+                        "a render target is at least 1 x 1, not " + width + " x " + height);
+            }
+        }
+    }
+
     private final String displayName;
     private final double renderScale;
     private final int msaaSamples;
@@ -152,6 +174,36 @@ public enum QualityPreset {
      */
     public boolean capsRenderTarget() {
         return capsRenderTarget;
+    }
+
+    /**
+     * Fits a requested physical render-target size to this preset's pixel cap (ADR-0014), keeping its aspect ratio.
+     * Under {@link #HIGH} or at most {@value #MAX_RENDER_TARGET_PIXELS} pixels, the requested size is returned
+     * unchanged.
+     *
+     * @param width the requested width in physical pixels, at least 1
+     * @param height the requested height in physical pixels, at least 1
+     * @return the fitted render-target size
+     * @throws IllegalArgumentException if either dimension is below 1
+     */
+    TargetSize fitRenderTarget(int width, int height) {
+        TargetSize requested = new TargetSize(width, height);
+        long pixels = (long) width * height;
+        if (!capsRenderTarget || pixels <= MAX_RENDER_TARGET_PIXELS) {
+            return requested;
+        }
+        double scale = Math.sqrt(MAX_RENDER_TARGET_PIXELS / (double) pixels);
+        int w = Math.max(1, (int) Math.floor(width * scale));
+        int h = Math.max(1, (int) Math.floor(height * scale));
+        // Floating-point rounding or clamping one side to 1 can leave the product above the cap; trim the longer side.
+        while ((long) w * h > MAX_RENDER_TARGET_PIXELS) {
+            if (w >= h) {
+                w--;
+            } else {
+                h--;
+            }
+        }
+        return new TargetSize(w, h);
     }
 
     /**
