@@ -67,17 +67,17 @@ final class SoundSettings {
     }
 
     /**
-     * Builds the Sound section, applies the saved mute and volume to the output, and puts the section in the
-     * Settings tab.
+     * Builds the Sound section, applies the saved mute and volume to the output, and adds the section to the Settings
+     * pane.
      *
-     * @param ui Layout C, whose Settings tab gets the section
+     * @param pane the Settings tab's pane
      * @param settings the live settings, where mute and volume are read and saved
      * @param output the sound output they control
      * @return the section
      */
-    static SoundSettings attach(RollUi ui, SettingsStore settings, SoundOutput output) {
-        // The tab's one column of sections (#60's SettingsPane); Sound goes after whatever is there already.
-        return new SoundSettings(SettingsPane.of(ui), Objects.requireNonNull(settings, "settings"),
+    static SoundSettings attach(SettingsPane pane, SettingsStore settings, SoundOutput output) {
+        return new SoundSettings(Objects.requireNonNull(pane, "pane"),
+                Objects.requireNonNull(settings, "settings"),
                 Objects.requireNonNull(output, "output"));
     }
 

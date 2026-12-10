@@ -54,7 +54,7 @@ final class SavedTab {
             + Base64.getEncoder().encodeToString(css().getBytes(StandardCharsets.UTF_8));
 
     private final RollUi ui;
-    private final RollSession session;
+    private final RollController controller;
     private final Persistence persistence;
     private final ListView<SavedRoll> list = new ListView<>();
     private final Label emptyText = new Label(EMPTY_TEXT);
@@ -65,10 +65,11 @@ final class SavedTab {
     private SavedRollDialog dialog;
     private Dialog<ButtonType> confirmation;
 
-    private SavedTab(RollSession session, Persistence persistence) {
-        this.session = Objects.requireNonNull(session, "session");
+    private SavedTab(RollUi ui, RollController controller, RollEntry entry, Persistence persistence) {
+        this.ui = Objects.requireNonNull(ui, "ui");
+        this.controller = Objects.requireNonNull(controller, "controller");
+        Objects.requireNonNull(entry, "entry");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
-        ui = session.ui();
 
         newButton.getStyleClass().add("saved-new");
         newButton.setAccessibleText("New Saved Roll");
@@ -98,7 +99,7 @@ final class SavedTab {
         list.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         // Esc's second step (spec §3.2 "Keyboard"): an edit left open while focus went elsewhere is cancelled before
         // the Queued Roll is. Esc typed in the edit's own fields never gets that far: the editor takes it.
-        session.entry().setInlineEdit(() -> {
+        entry.setInlineEdit(() -> {
             if (editing < 0) {
                 return false;
             }
@@ -120,13 +121,17 @@ final class SavedTab {
      * Fills the Saved tab: loads {@code saved-rolls.txt} (set aside, with a Notice, if it can't be read) and gives the
      * History's menu Save as a Saved Roll….
      *
-     * @param session the Roll UI and its controller; the tab goes in its Saved tab
+     * @param ui the Roll UI whose Saved tab receives the list
+     * @param controller the roll controller used to roll Saved Rolls
+     * @param entry box entry, whose Esc chain cancels an open inline edit
      * @param persistence where {@code saved-rolls.txt} is kept
      * @param history the History tab, whose menu gains Save as a Saved Roll…
      * @return the tab's content and actions
      */
-    static SavedTab install(RollSession session, Persistence persistence, HistoryTab history) {
-        SavedTab tab = new SavedTab(session, persistence);
+    static SavedTab install(RollUi ui, RollController controller, RollEntry entry, Persistence persistence,
+            HistoryTab history) {
+        Objects.requireNonNull(history, "history");
+        SavedTab tab = new SavedTab(ui, controller, entry, persistence);
         tab.show(persistence.load(SavedRolls.FILE));
         history.setOnSaveAsSavedRoll(roll -> tab.askNew(roll.expression()));
         return tab;
@@ -175,7 +180,7 @@ final class SavedTab {
             return;
         }
         // Recorded with the Saved Roll's name (#56): the result strip shows it and the Roll History keeps it.
-        session.controller().roll(expression.get(), Optional.of(roll.name()));
+        controller.roll(expression.get(), Optional.of(roll.name()));
         ui.focusBox();
         ui.expressionBox().selectAll();
     }

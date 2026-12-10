@@ -169,8 +169,8 @@ abstract class HeadlessUiTest {
             session.controller().addStateListener(published -> rollState = published);
             // As AndysDice.start does: one writer over the data folder, its Notices behind the bell.
             persistence = new Persistence(dataFolder, session.notices()::post);
-            history = HistoryTab.install(session, persistence, wallClock);
-            saved = SavedTab.install(session, persistence, history);
+            history = HistoryTab.install(session.ui(), session.controller(), persistence, wallClock);
+            saved = SavedTab.install(session.ui(), session.controller(), session.entry(), persistence, history);
             stage = new Stage();
             MainWindow.open(stage, session.ui());
         });

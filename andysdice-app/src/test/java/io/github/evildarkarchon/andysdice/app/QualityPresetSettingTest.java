@@ -126,7 +126,7 @@ class QualityPresetSettingTest extends HeadlessUiTest {
     private void launch() throws Exception {
         persistence = new Persistence(dataFolder, persistenceNotices::add);
         settings = new SettingsStore(persistence);
-        onFx(() -> chooser = QualityPresetChooser.attach(ui(), settings, applied::add));
+        onFx(() -> chooser = QualityPresetChooser.attach(SettingsPane.install(ui()), settings, applied::add));
     }
 
     /** Ends this launch and starts the next over the same folder, in a fresh Roll UI's Settings tab. */
@@ -135,8 +135,8 @@ class QualityPresetSettingTest extends HeadlessUiTest {
         applied.clear();
         persistence = new Persistence(dataFolder, persistenceNotices::add);
         settings = new SettingsStore(persistence);
-        onFx(() -> chooser = QualityPresetChooser.attach(new RollUi(new javafx.scene.layout.Region()), settings,
-                applied::add));
+        onFx(() -> chooser = QualityPresetChooser.attach(
+                SettingsPane.install(new RollUi(new javafx.scene.layout.Region())), settings, applied::add));
     }
 
     private Path settingsFile() {
