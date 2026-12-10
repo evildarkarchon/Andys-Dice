@@ -158,28 +158,14 @@ class WalkingSkeletonTest {
             assertThat(HeadlessUiTest.fromFx(() -> session.ui().resultStrip().text())).isEqualTo("4d6rr1kh3 = 15");
         } finally {
             HeadlessUiTest.onFx(() -> {
-                try {
-                    Stage stage = stageRef.get();
-                    if (stage != null) {
-                        stage.close();
-                    }
-                } finally {
-                    try {
-                        RollSession session = sessionRef.get();
-                        if (session != null) {
-                            session.close();
-                        }
-                    } finally {
-                        try {
-                            GlTray glTray = glTrayRef.get();
-                            if (glTray != null) {
-                                glTray.close();
-                            }
-                        } finally {
-                            worker.close();
-                        }
-                    }
-                }
+                Stage stage = stageRef.get();
+                RollSession session = sessionRef.get();
+                GlTray glTray = glTrayRef.get();
+                Shutdown.run(
+                        stage != null ? stage::close : null,
+                        session != null ? session::close : null,
+                        glTray != null ? glTray::close : null,
+                        worker::close);
             });
         }
     }

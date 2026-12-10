@@ -3,7 +3,6 @@ package io.github.evildarkarchon.andysdice.app;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.physics.JoltStartupException;
 import io.github.evildarkarchon.andysdice.physics.PhysicsWorker;
-import io.github.evildarkarchon.andysdice.render.GlDriver;
 import io.github.evildarkarchon.andysdice.render.GlUnavailableException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -12,7 +11,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.function.IntConsumer;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -41,35 +39,6 @@ public final class AndysDice extends Application {
 
     private static final System.Logger LOG = System.getLogger(AndysDice.class.getName());
 
-    private static final Host PRODUCTION = new Host() {
-        @Override
-        public PhysicsHandle startPhysics() {
-            PhysicsWorker started = PhysicsWorker.start();
-            return new PhysicsHandle() {
-                @Override
-                public RollController.PhysicsJobs jobs() {
-                    return started::submit;
-                }
-
-                @Override
-                public void close() {
-                    started.close();
-                }
-            };
-        }
-
-        @Override
-        public TrayHandle startTray(PlaybackClock clock, FailureGuard guard) {
-            return new GlTrayHandle(GlTray.start(clock, guard));
-        }
-
-        @Override
-        public void runMode(LaunchMode mode, RollSession session, TrayHandle tray, Duration launchToWindow,
-                IntConsumer exit) {
-            mode.run(session, ((GlTrayHandle) tray).glTray(), launchToWindow, exit);
-        }
-    };
-
     // Handed from Main to the instance JavaFX creates, and back: launch() returns only after the toolkit stops.
     private static volatile Instant launched = Instant.now();
     private static volatile FailureGuard failures = new FailureGuard(null);
@@ -77,24 +46,15 @@ public final class AndysDice extends Application {
     private static volatile Path dataFolder;
     private static volatile LaunchMode launchMode = LaunchMode.PLAYER;
 
-    private final Host host;
     private LaunchMode mode = LaunchMode.PLAYER;
-    private FailureGuard guard;
     /** Where {@link RollSession}'s persistence writes: the data folder, or the bench's throwaway folder. */
     private Path stateFolder;
-    private PhysicsHandle worker;
-    private TrayHandle glTray;
+    private PhysicsWorker worker;
+    private GlTray glTray;
     private RollSession session;
 
     /** Created by {@link Application#launch}. */
-    public AndysDice() {
-        this(PRODUCTION);
-    }
-
-    /** Creates an instance with custom runtime boundaries, for headless lifecycle tests. */
-    AndysDice(Host host) {
-        this.host = Objects.requireNonNull(host, "host");
-    }
+    public AndysDice() {}
 
     /**
      * Runs the application until it quits, on the calling thread.
@@ -107,23 +67,13 @@ public final class AndysDice extends Application {
      * @return the process's exit status
      */
     static int launch(Instant launchedAt, Path data, LaunchMode launch, FailureGuard guard) {
-        configure(launchedAt, data, launch, guard);
-        // No arguments for JavaFX: Main has checked the command line and handed over the mode it picked.
-        Application.launch(AndysDice.class);
-        return exitStatus;
-    }
-
-    /** Sets the launch parameters handed into {@link #start(Stage)} and resets the exit status to 0. */
-    static void configure(Instant launchedAt, Path data, LaunchMode launch, FailureGuard guard) {
         launched = Objects.requireNonNull(launchedAt, "launchedAt");
         dataFolder = Objects.requireNonNull(data, "data");
         launchMode = Objects.requireNonNull(launch, "launch");
         failures = Objects.requireNonNull(guard, "guard");
         exitStatus = 0;
-    }
-
-    /** Returns the recorded process exit status. */
-    static int exitStatus() {
+        // No arguments for JavaFX: Main has checked the command line and handed over the mode it picked.
+        Application.launch(AndysDice.class);
         return exitStatus;
     }
 
@@ -131,7 +81,7 @@ public final class AndysDice extends Application {
     public void start(Stage stage) {
         // The smoke test, the dev-only bench (#61) or the Player's app, as Main's checked command line picked it.
         mode = launchMode;
-        guard = failures;
+        FailureGuard guard = failures;
         // Neither hidden mode waits on a person: a failure exits at once.
         boolean unattended = mode.unattended();
         PlaybackClock clock = new PlaybackClock();
@@ -140,18 +90,18 @@ public final class AndysDice extends Application {
         clock.setBaseSpeed(mode.speed());
         // The bench keeps its state in a throwaway folder, so its Rolls never join the Player's Roll History.
         try {
-            stateFolder = host.openState(mode, dataFolder);
+            stateFolder = mode.openState(dataFolder);
         } catch (IOException e) {
             // Only the bench makes a folder; without one it must not fall back to the Player's Roll History.
             throw new UncheckedIOException("Couldn't make the " + mode + " run's state folder", e);
         }
 
-        PhysicsHandle startedWorker;
-        TrayHandle startedTray;
+        PhysicsWorker startedWorker;
+        GlTray startedTray;
         try {
-            startedWorker = host.startPhysics();
+            startedWorker = PhysicsWorker.start();
             try {
-                startedTray = host.startTray(clock, guard);
+                startedTray = GlTray.start(clock, guard);
             } catch (Throwable e) {
                 try {
                     startedWorker.close();
@@ -178,7 +128,7 @@ public final class AndysDice extends Application {
         glTray = startedTray;
         LOG.log(Level.INFO, "Jolt Physics started; OpenGL context: " + glTray.driver() + "; shaders compiled");
 
-        session = RollSession.prepare(stage, dataFolder, clock, glTray.surface(), worker.jobs())
+        session = RollSession.prepare(stage, dataFolder, clock, glTray, worker::submit)
                 .stateFolder(stateFolder)
                 .onFailure(guard, () -> quit(RUNTIME_FAILED), unattended)
                 .open();
@@ -186,137 +136,43 @@ public final class AndysDice extends Application {
         Duration launchToWindow = Duration.between(launched, Instant.now());
         LOG.log(Level.INFO, "Window shown " + launchToWindow.toMillis() + " ms after launch");
 
-        host.runMode(mode, session, glTray, launchToWindow, this::quit);
+        mode.run(session, glTray, launchToWindow, this::quit);
     }
 
     @Override
     public void stop() {
         // Preserves non-zero exit status when the Player closes the window via the OS close button after a runtime
         // failure (skipping the failure panel's Quit button).
-        FailureGuard activeGuard = guard != null ? guard : failures;
-        if (exitStatus == 0 && activeGuard != null && activeGuard.failure() != null) {
+        if (exitStatus == 0 && failures.failure() != null) {
             exitStatus = RUNTIME_FAILED;
         }
-        Throwable failure = null;
         RollSession activeSession = session;
         session = null;
-        if (activeSession != null) {
-            try {
-                activeSession.close();
-            } catch (Throwable t) {
-                failure = t;
-            }
-        }
         Path activeStateFolder = stateFolder;
         stateFolder = null;
-        if (activeStateFolder != null) {
-            // After session.close() has flushed Persistence: the bench's throwaway folder goes now (the data folder
-            // stays).
-            try {
-                host.closeState(mode, activeStateFolder);
-            } catch (IOException e) {
-                LOG.log(Level.WARNING, "Couldn't delete " + activeStateFolder + ": " + e);
-            } catch (Throwable t) {
-                failure = record(failure, t);
-            }
-        }
-        TrayHandle activeTray = glTray;
+        GlTray activeTray = glTray;
         glTray = null;
-        if (activeTray != null) {
-            try {
-                activeTray.close();
-            } catch (Throwable t) {
-                failure = record(failure, t);
-            }
-        }
-        PhysicsHandle activeWorker = worker;
+        PhysicsWorker activeWorker = worker;
         worker = null;
-        if (activeWorker != null) {
-            try {
-                activeWorker.close();
-            } catch (Throwable t) {
-                failure = record(failure, t);
-            }
-        }
-        if (failure instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        if (failure instanceof Error error) {
-            throw error;
+        Shutdown.run(
+                activeSession != null ? activeSession::close : null,
+                activeStateFolder != null ? () -> closeStateFolder(activeStateFolder) : null,
+                activeTray != null ? activeTray::close : null,
+                activeWorker != null ? activeWorker::close : null);
+    }
+
+    private void closeStateFolder(Path folder) {
+        // After session.close() has flushed Persistence: the bench's throwaway folder goes now (the data folder stays).
+        try {
+            mode.closeState(folder);
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "Couldn't delete " + folder + ": " + e);
         }
     }
 
     /** Stops the toolkit, so {@link #launch} returns and {@link Main} exits with {@code status}. */
     private void quit(int status) {
         exitStatus = status;
-        host.exitToolkit();
-    }
-
-    private static Throwable record(Throwable existing, Throwable next) {
-        if (existing == null) {
-            return next;
-        }
-        existing.addSuppressed(next);
-        return existing;
-    }
-
-    /** Runtime boundaries of {@link AndysDice} for physics, GL, launch-mode dispatch, and toolkit exit. */
-    interface Host {
-
-        PhysicsHandle startPhysics();
-
-        TrayHandle startTray(PlaybackClock clock, FailureGuard guard);
-
-        default Path openState(LaunchMode mode, Path dataFolder) throws IOException {
-            return mode.openState(dataFolder);
-        }
-
-        default void closeState(LaunchMode mode, Path stateFolder) throws IOException {
-            mode.closeState(stateFolder);
-        }
-
-        void runMode(LaunchMode mode, RollSession session, TrayHandle tray, Duration launchToWindow, IntConsumer exit);
-
-        default void exitToolkit() {
-            Platform.exit();
-        }
-    }
-
-    /** Caller-owned physics worker handle managed by {@link AndysDice}. */
-    interface PhysicsHandle extends AutoCloseable {
-
-        RollController.PhysicsJobs jobs();
-
-        @Override
-        void close();
-    }
-
-    /** Caller-owned Tray handle managed by {@link AndysDice}. */
-    interface TrayHandle extends AutoCloseable {
-
-        TraySurface surface();
-
-        GlDriver driver();
-
-        @Override
-        void close();
-    }
-
-    private record GlTrayHandle(GlTray glTray) implements TrayHandle {
-
-        @Override
-        public TraySurface surface() {
-            return glTray;
-        }
-
-        @Override
-        public GlDriver driver() {
-            return glTray.driver();
-        }
-
-        @Override
-        public void close() {
-            glTray.close();
-        }
+        Platform.exit();
     }
 }

@@ -32,10 +32,6 @@ import java.util.function.Consumer;
 import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.Pane;
-import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -150,14 +146,8 @@ class RollSessionTest {
         assertThat(probe.soundVolume().getAsDouble()).isEqualTo(0.7);
         assertThat(fromFx(() -> List.copyOf(probe.notices().all()))).isEmpty();
 
-        List<String> settingsHeadings = fromFx(() -> {
-            ScrollPane scroll = (ScrollPane) ((Pane) session.ui().settingsTab().getContent()).getChildren().getFirst();
-            VBox settingsPane = (VBox) scroll.getContent();
-            return settingsPane.getChildren().stream()
-                    .map(section -> ((Label) ((VBox) section).getChildren().getFirst()).getText())
-                    .toList();
-        });
-        assertThat(settingsHeadings).containsExactly("Quality Preset", "Sound");
+        assertThat(fromFx(() -> HeadlessUiTest.settingsHeadings(session.ui())))
+                .containsExactly("Quality Preset", "Sound");
     }
 
     @Test

@@ -108,36 +108,7 @@ final class RollSession implements AutoCloseable {
             return;
         }
         closed = true;
-        Throwable failure = null;
-        try {
-            geometry.save();
-        } catch (Throwable t) {
-            failure = t;
-        }
-        try {
-            persistence.close();
-        } catch (Throwable t) {
-            failure = record(failure, t);
-        }
-        try {
-            sound.close();
-        } catch (Throwable t) {
-            failure = record(failure, t);
-        }
-        if (failure instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        if (failure instanceof Error error) {
-            throw error;
-        }
-    }
-
-    private static Throwable record(Throwable existing, Throwable next) {
-        if (existing == null) {
-            return next;
-        }
-        existing.addSuppressed(next);
-        return existing;
+        Shutdown.run(geometry::save, persistence::close, sound::close);
     }
 
     private static void closeQuietly(AutoCloseable resource, Throwable failure) {

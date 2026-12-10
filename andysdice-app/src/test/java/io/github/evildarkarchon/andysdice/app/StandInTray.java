@@ -7,7 +7,6 @@ import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javafx.scene.Node;
 import javafx.scene.layout.Region;
@@ -94,12 +93,6 @@ final class StandInTray extends Region implements TraySurface {
     @Override
     public void panTo(Consumer<? super CameraPanning> listener) {
         Objects.requireNonNull(listener, "listener");
-    }
-
-    @Override
-    public void attachSession(BooleanSupplier resting, Consumer<Notice> notices) {
-        Objects.requireNonNull(resting, "resting");
-        Objects.requireNonNull(notices, "notices");
     }
 
     /**

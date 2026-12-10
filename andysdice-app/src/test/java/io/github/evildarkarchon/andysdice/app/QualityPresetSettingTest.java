@@ -137,18 +137,4 @@ class QualityPresetSettingTest extends HeadlessUiTest {
             parent.getChildrenUnmodifiable().forEach(child -> collect(child, found));
         }
     }
-
-    /**
-     * Whether a section is in the Settings tab's content: in the scroll pane there, which holds the tab's settings
-     * pane. (Walking up the parents won't do: an unselected tab's scroll pane has no skin yet, so its content has
-     * no parent.)
-     */
-    private boolean isInSettingsTab(Node section) {
-        javafx.scene.layout.Pane content = (javafx.scene.layout.Pane) ui().settingsTab().getContent();
-        return content.getChildren().stream()
-                .filter(javafx.scene.control.ScrollPane.class::isInstance)
-                .map(child -> ((javafx.scene.control.ScrollPane) child).getContent())
-                .anyMatch(pane -> pane instanceof SettingsPane settingsPane
-                        && settingsPane.getChildren().contains(section));
-    }
 }

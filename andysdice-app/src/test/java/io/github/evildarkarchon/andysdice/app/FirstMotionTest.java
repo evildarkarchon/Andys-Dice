@@ -63,29 +63,11 @@ class FirstMotionTest {
 
     @AfterAll
     static void stopTheApp() throws Exception {
-        HeadlessUiTest.onFx(() -> {
-            try {
-                if (stage != null) {
-                    stage.close();
-                }
-            } finally {
-                try {
-                    if (session != null) {
-                        session.close();
-                    }
-                } finally {
-                    try {
-                        if (glTray != null) {
-                            glTray.close();
-                        }
-                    } finally {
-                        if (worker != null) {
-                            worker.close();
-                        }
-                    }
-                }
-            }
-        });
+        HeadlessUiTest.onFx(() -> Shutdown.run(
+                stage != null ? stage::close : null,
+                session != null ? session::close : null,
+                glTray != null ? glTray::close : null,
+                worker != null ? worker::close : null));
     }
 
     @Test

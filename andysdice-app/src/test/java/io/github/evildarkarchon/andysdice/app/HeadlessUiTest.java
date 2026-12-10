@@ -15,11 +15,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javafx.application.Platform;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.VBox;
 import javafx.scene.robot.Robot;
 import javafx.stage.PopupWindow;
 import javafx.stage.Stage;
@@ -354,6 +358,52 @@ abstract class HeadlessUiTest {
      */
     protected final double soundVolume() {
         return session.probe().soundVolume().getAsDouble();
+    }
+
+    /**
+     * Tells whether {@code section} is mounted in the Settings tab's {@link SettingsPane}. Call it on the JavaFX
+     * thread.
+     *
+     * @param section the section node to check
+     * @return {@code true} if present in the Settings tab
+     */
+    protected final boolean isInSettingsTab(Node section) {
+        SettingsPane pane = settingsPane(ui());
+        return pane != null && pane.getChildren().contains(section);
+    }
+
+    /**
+     * Returns the {@link SettingsPane} mounted inside {@code ui}'s Settings tab scroll pane, or {@code null} if none
+     * is installed. Call it on the JavaFX thread.
+     *
+     * @param ui the Roll UI
+     * @return the installed Settings pane, or {@code null}
+     */
+    static SettingsPane settingsPane(RollUi ui) {
+        Pane content = (Pane) ui.settingsTab().getContent();
+        return content.getChildren().stream()
+                .filter(ScrollPane.class::isInstance)
+                .map(child -> ((ScrollPane) child).getContent())
+                .filter(SettingsPane.class::isInstance)
+                .map(SettingsPane.class::cast)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Returns the section headings in {@code ui}'s Settings tab in display order. Call it on the JavaFX thread.
+     *
+     * @param ui the Roll UI
+     * @return the Settings section headings, top to bottom
+     */
+    static List<String> settingsHeadings(RollUi ui) {
+        SettingsPane pane = settingsPane(ui);
+        if (pane == null) {
+            return List.of();
+        }
+        return pane.getChildren().stream()
+                .map(section -> ((Label) ((VBox) section).getChildren().getFirst()).getText())
+                .toList();
     }
 
     /**
