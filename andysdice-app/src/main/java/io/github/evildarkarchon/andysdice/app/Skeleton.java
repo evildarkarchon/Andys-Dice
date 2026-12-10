@@ -53,8 +53,8 @@ final class Skeleton implements AutoCloseable {
         this.session = new RollSession(clock, pulses, failures.reporting(worker::submit), Platform::runLater,
                 generators, TRAY, tray, notices);
         // A double-click resets the camera only while no Roll is under way (Pre-simulating or Playing); orbit and
-        // zoom work at any time.
-        tray.attachGestures(() -> !session.controller().state().underWay());
+        // zoom work at any time. Slow-GPU Notices route to the session's Notices.
+        tray.attachSession(() -> !session.controller().state().underWay(), notices::post);
     }
 
     /**
@@ -100,8 +100,7 @@ final class Skeleton implements AutoCloseable {
         PhysicsWorker worker = PhysicsWorker.start();
         GlTray tray;
         try {
-            // Physics and rendering both use the chosen Tray: the controller throws into it, the scene draws it.
-            tray = GlTray.start(clock, failures, notices, TRAY, LIGHT_RIG);
+            tray = GlTray.start(clock, failures);
         } catch (RuntimeException e) {
             worker.close();
             throw e;
