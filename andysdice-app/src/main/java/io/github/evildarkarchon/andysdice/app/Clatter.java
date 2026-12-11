@@ -3,7 +3,6 @@ package io.github.evildarkarchon.andysdice.app;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
-import io.github.evildarkarchon.andysdice.sound.TraySounds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -100,11 +99,10 @@ final class Clatter {
      * @return one Throw to hear per planned Throw, in order, each with its thrown Dice's kinds
      */
     static List<SoundThrow> throwsOf(ChainPlayback chain, double start) {
-        TraySounds sounds = TraySounds.of(chain.tray());
         List<SoundThrow> throwsOf = new ArrayList<>();
         for (int k = 0; k < chain.throwCount(); k++) {
             throwsOf.add(new SoundThrow(chain.plan().throwChain().get(k).recording(), chain.thrownKinds(k),
-                    start + chain.throwStart(k), sounds));
+                    start + chain.throwStart(k), chain.tray()));
         }
         return throwsOf;
     }

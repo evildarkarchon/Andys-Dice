@@ -15,7 +15,7 @@ import java.util.Objects;
  *
  * <p>Instances are immutable and safe to share between threads.
  */
-public final class SampleBank {
+final class SampleBank {
 
     /**
      * The built-in slices' folder, relative to this class. A hyphenated name isn't a package, so the folder
@@ -31,7 +31,7 @@ public final class SampleBank {
      * @param slices the slices of every category, in a fixed order; copied
      * @throws IllegalArgumentException if a category has no slices
      */
-    public SampleBank(Map<SoundCategory, List<Slice>> slices) {
+    SampleBank(Map<SoundCategory, List<Slice>> slices) {
         Map<SoundCategory, List<Slice>> copy = new EnumMap<>(SoundCategory.class);
         for (SoundCategory category : SoundCategory.values()) {
             List<Slice> list = slices.get(category);
@@ -52,7 +52,7 @@ public final class SampleBank {
      * @throws IOException if a category has no slices or one can't be read as a mono 16-bit WAV at
      *     {@link MixFormat#SAMPLE_RATE}
      */
-    public static SampleBank builtIn() throws IOException {
+    static SampleBank builtIn() throws IOException {
         Map<SoundCategory, List<Slice>> slices = new EnumMap<>(SoundCategory.class);
         for (SoundCategory category : SoundCategory.values()) {
             String prefix = category.name().toLowerCase(Locale.ROOT).replace('_', '-');
@@ -81,7 +81,7 @@ public final class SampleBank {
      * @param category the category
      * @return its slices, at least one; unmodifiable
      */
-    public List<Slice> slices(SoundCategory category) {
+    List<Slice> slices(SoundCategory category) {
         return slices.get(Objects.requireNonNull(category, "category"));
     }
 }

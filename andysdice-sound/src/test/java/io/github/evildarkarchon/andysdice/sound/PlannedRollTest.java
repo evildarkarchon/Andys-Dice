@@ -42,7 +42,7 @@ class PlannedRollTest {
         double at = start;
         for (PlannedThrow planned : plan.throwChain()) {
             List<DieKind> kinds = planned.thrown().stream().map(i -> plan.dice().get(i).kind()).toList();
-            throwsOf.add(new SoundThrow(planned.recording(), kinds, at, Synthetic.FELT_AND_WOOD));
+            throwsOf.add(new SoundThrow(planned.recording(), kinds, at, Synthetic.GREEN_FELT));
             at += planned.recording().duration() + 0.3;
         }
         return throwsOf;

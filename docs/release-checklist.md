@@ -87,9 +87,9 @@ Use headphones for this section, then speakers for a final check.
 
 ## 6. The A/V offset: a click-and-flash test
 
-The A/V offset (ADR-0012) is the `Duration` that `app.Clatter` passes to `SoundOutput.start`; it is
-`Duration.ZERO` until this test says otherwise. The aim is the spec's window: audio no more than **15 ms early**
-and no more than **45 ms late** against the picture, and slightly late when in doubt.
+The A/V offset (ADR-0012) is `AudioOutput.DEFAULT_AUDIO_DELAY` in `andysdice-sound`; it is `Duration.ZERO` until
+this test says otherwise. The aim is the spec's window: audio no more than **15 ms early** and no more than
+**45 ms late** against the picture, and slightly late when in doubt.
 
 - [ ] Film the screen and a pair of wired headphones or a speaker held next to it, with a phone's slow-motion
   video at 240 fps (about 4 ms a frame) or faster, while throwing `1d20` onto Walnut board a dozen times. Wired:

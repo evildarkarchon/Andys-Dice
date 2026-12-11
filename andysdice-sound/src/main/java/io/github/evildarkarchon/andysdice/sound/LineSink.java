@@ -14,10 +14,10 @@ import javax.sound.sampled.SourceDataLine;
  * <p>A line opened without a size gets 500 ms on Windows (research dice-sound §2.2), so the size is always
  * given. Audio thread only.
  */
-public final class LineSink implements AudioSink {
+final class LineSink implements AudioSink {
 
     /** The sink's queue by default (ADR-0014; a tunable). */
-    public static final Duration DEFAULT_QUEUE = Duration.ofMillis(40);
+    static final Duration DEFAULT_QUEUE = Duration.ofMillis(40);
 
     private final SourceDataLine line;
     private final byte[] bytes = new byte[MixFormat.BLOCK_FRAMES * MixFormat.BYTES_PER_FRAME];
@@ -33,7 +33,7 @@ public final class LineSink implements AudioSink {
      * @return the open, started sink
      * @throws SinkException if no device can play the mix format
      */
-    public static LineSink open() throws SinkException {
+    static LineSink open() throws SinkException {
         return open(DEFAULT_QUEUE);
     }
 
@@ -44,7 +44,7 @@ public final class LineSink implements AudioSink {
      * @return the open, started sink
      * @throws SinkException if no device can play the mix format
      */
-    public static LineSink open(Duration queue) throws SinkException {
+    static LineSink open(Duration queue) throws SinkException {
         queueBytes(queue); // refuse a bad queue before taking a device
         SourceDataLine line;
         try {

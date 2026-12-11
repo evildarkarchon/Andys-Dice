@@ -15,6 +15,6 @@ import io.github.evildarkarchon.andysdice.core.simulation.ContactEvent;
  * @param left the equal-power left channel gain from its pan
  * @param right the equal-power right channel gain from its pan
  */
-public record Impact(SoundThrow soundThrow, ContactEvent event, long frame, SoundCategory category, int slice,
+record Impact(SoundThrow soundThrow, ContactEvent event, long frame, SoundCategory category, int slice,
         double gain, double semitones, double left, double right) {
 }

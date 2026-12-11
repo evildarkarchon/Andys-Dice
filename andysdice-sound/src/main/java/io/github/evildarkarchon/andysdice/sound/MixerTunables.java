@@ -24,7 +24,7 @@ package io.github.evildarkarchon.andysdice.sound;
  * @param lateTolerance an event this many seconds of real time overdue still starts, at once; later, it's
  *     dropped
  */
-public record MixerTunables(double dieTrayFullScale, double dieDieFullScale, double cullFraction,
+record MixerTunables(double dieTrayFullScale, double dieDieFullScale, double cullFraction,
         double mergeWindow, int windowCap, double capWindow, int shuffleMemory, double pitchJitter,
         double gainJitterDb, double sizePitchSlope, double panWidth, double headroom, double limiterKnee,
         double limiterCeiling, double lateTolerance) {
@@ -33,7 +33,7 @@ public record MixerTunables(double dieTrayFullScale, double dieDieFullScale, dou
      * The defaults. Full scale is set from the research's scale check (a 10 cm drop of a d6, about 1 kg·cm/s)
      * and #37's logged 20-Dice Throws (impulses up to about 0.8); die–die contacts are of lighter bodies.
      */
-    public static final MixerTunables DEFAULTS = new MixerTunables(
+    static final MixerTunables DEFAULTS = new MixerTunables(
             1.0, 0.5, 1.0 / 64, 0.030, 8, 0.050, 3, 1.0, 1.5, 6.0, 0.6, 0.5, 0.5, 0.98, 0.050);
 
     /**
@@ -41,7 +41,7 @@ public record MixerTunables(double dieTrayFullScale, double dieDieFullScale, dou
      *
      * @throws IllegalArgumentException if one isn't
      */
-    public MixerTunables {
+    MixerTunables {
         positive(dieTrayFullScale, "dieTrayFullScale");
         positive(dieDieFullScale, "dieDieFullScale");
         fraction(cullFraction, "cullFraction");
@@ -72,7 +72,7 @@ public record MixerTunables(double dieTrayFullScale, double dieDieFullScale, dou
      * @param gainDb the largest gain change, in dB
      * @return the copy
      */
-    public MixerTunables withJitter(double pitch, double gainDb) {
+    MixerTunables withJitter(double pitch, double gainDb) {
         return new MixerTunables(dieTrayFullScale, dieDieFullScale, cullFraction, mergeWindow, windowCap,
                 capWindow, shuffleMemory, pitch, gainDb, sizePitchSlope, panWidth, headroom, limiterKnee,
                 limiterCeiling, lateTolerance);
@@ -84,7 +84,7 @@ public record MixerTunables(double dieTrayFullScale, double dieDieFullScale, dou
      * @param gain the linear gain before the limiter
      * @return the copy
      */
-    public MixerTunables withHeadroom(double gain) {
+    MixerTunables withHeadroom(double gain) {
         return new MixerTunables(dieTrayFullScale, dieDieFullScale, cullFraction, mergeWindow, windowCap,
                 capWindow, shuffleMemory, pitchJitter, gainJitterDb, sizePitchSlope, panWidth, gain, limiterKnee,
                 limiterCeiling, lateTolerance);

@@ -1,10 +1,7 @@
 package io.github.evildarkarchon.andysdice.sound;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -66,43 +63,6 @@ public interface SoundOutput extends AutoCloseable {
             Listener listener) {
         return AudioOutput.start(SampleBank::builtIn, soundRandom, clock, opener, listener, System::nanoTime,
                 AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
-    }
-
-    /**
-     * Starts the sound output on real time, with no A/V offset and the default tunables.
-     *
-     * @param bank loads the sample bank, on the audio thread ({@code SampleBank::builtIn} in the app)
-     * @param soundRandom the sound generator: every variation choice draws from it and nothing else does
-     * @param follower the playback clock as the audio thread sees it, on {@link System#nanoTime()}
-     * @param opener opens a sink on the default device ({@code LineSink::open} in the app)
-     * @param listener told when no device can be opened
-     * @return the running output
-     */
-    static SoundOutput start(Callable<SampleBank> bank, RandomGenerator soundRandom, ClockFollower follower,
-            AudioSink.Opener opener, Listener listener) {
-        return start(bank, soundRandom, follower, opener, listener, System::nanoTime, AudioOutput.DEFAULT_AUDIO_DELAY,
-                MixerTunables.DEFAULTS, ImpactObserver.NONE);
-    }
-
-    /**
-     * Starts the sound output.
-     *
-     * @param bank loads the sample bank, on the audio thread
-     * @param soundRandom the sound generator
-     * @param follower the playback clock as the audio thread sees it, on {@code nanoTime}'s time base
-     * @param opener opens a sink on the default device
-     * @param listener told when no device can be opened
-     * @param nanoTime the real-time source, read once per block
-     * @param audioDelay the A/V offset: how much later than its playback moment each sound is heard
-     * @param tunables the mixer's shaping numbers
-     * @param observer told, on the audio thread, of every impact started and every event dropped
-     * @return the running output
-     */
-    static SoundOutput start(Callable<SampleBank> bank, RandomGenerator soundRandom, ClockFollower follower,
-            AudioSink.Opener opener, Listener listener, LongSupplier nanoTime, Duration audioDelay,
-            MixerTunables tunables, ImpactObserver observer) {
-        return AudioOutput.startLegacy(bank, soundRandom, follower, opener, listener, nanoTime, audioDelay, tunables,
-                observer);
     }
 
     /**
