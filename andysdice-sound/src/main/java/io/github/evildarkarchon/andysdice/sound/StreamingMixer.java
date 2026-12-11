@@ -48,7 +48,7 @@ import java.util.random.RandomGenerator;
 public final class StreamingMixer {
 
     /** The default volume (ADR-0012 "Controls"): 70%, unmuted. */
-    public static final double DEFAULT_VOLUME = 0.7;
+    public static final double DEFAULT_VOLUME = SoundOutput.DEFAULT_VOLUME;
 
     private static final double BLOCK_SECONDS = (double) MixFormat.BLOCK_FRAMES / MixFormat.SAMPLE_RATE;
 
@@ -86,7 +86,7 @@ public final class StreamingMixer {
     private final MixerTunables tunables;
     private final ImpactObserver observer;
     private final Queue<Command> commands = new ConcurrentLinkedQueue<>();
-    private volatile double volume = DEFAULT_VOLUME;
+    private volatile double volume = SoundOutput.DEFAULT_VOLUME;
     private volatile boolean muted;
     private volatile ScreenProjection projection = ScreenProjection.CENTRE;
 
