@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * The audio thread's block step (ADR-0012 "Sync"), {@link SoundOutput#writeNext}: each block pulled from the mixer is
+ * The audio thread's block step (ADR-0012 "Sync"), {@link AudioOutput#writeNext}: each block pulled from the mixer is
  * rendered for the moment it will be heard (now, plus what the sink has queued, less the A/V offset) and written to
  * the sink. Driven here on the test thread, block by block, on a scripted real time.
  */
@@ -75,7 +75,7 @@ class BlockTimingTest {
 
         short[] block = new short[MixFormat.BLOCK_SAMPLES];
         for (int k = 0; k < 6; k++) {
-            SoundOutput.writeNext(mixer, follower, sink, () -> now.addAndGet(10 * MS), audioDelay.toNanos(), block);
+            AudioOutput.writeNext(mixer, follower, sink, () -> now.addAndGet(10 * MS), audioDelay.toNanos(), block);
         }
 
         short[] heard = new short[6 * MixFormat.BLOCK_SAMPLES];
