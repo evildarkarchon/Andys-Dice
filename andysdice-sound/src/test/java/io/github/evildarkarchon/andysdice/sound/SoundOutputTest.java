@@ -34,15 +34,20 @@ class SoundOutputTest {
 
     /** Real time as the audio thread sees it: each block written moves it on 10 ms, as a device would. */
     private final AtomicLong now = new AtomicLong();
-    private final FakeOpener opener = new FakeOpener();
+    private final FakeOpener opener = new FakeOpener(() -> now.addAndGet(10 * MS));
     private final List<SinkException> unavailable = new CopyOnWriteArrayList<>();
     private SoundOutput output;
 
-    /** A sink that keeps every block, queues nothing and can be told to fail. */
-    private final class FakeSink implements AudioSink {
+    /** A sink that keeps every block, queues nothing, runs a pacing action per write, and can be told to fail. */
+    private static final class FakeSink implements AudioSink {
         final List<short[]> blocks = new CopyOnWriteArrayList<>();
         volatile boolean closed;
         volatile int failAfter = Integer.MAX_VALUE;
+        private final Runnable onWrite;
+
+        FakeSink(Runnable onWrite) {
+            this.onWrite = onWrite;
+        }
 
         @Override
         public int queuedFrames() {
@@ -55,7 +60,7 @@ class SoundOutputTest {
                 throw new SinkException("unplugged", null);
             }
             blocks.add(block.clone());
-            now.addAndGet(10 * MS);
+            onWrite.run();
         }
 
         @Override
@@ -74,7 +79,11 @@ class SoundOutputTest {
         final AtomicInteger attempts = new AtomicInteger();
         volatile boolean noDevice;
         volatile int failNextAfter = Integer.MAX_VALUE;
-        private SoundOutputTest test;
+        private final Runnable onWrite;
+
+        FakeOpener(Runnable onWrite) {
+            this.onWrite = onWrite;
+        }
 
         @Override
         public AudioSink open() throws SinkException {
@@ -82,7 +91,7 @@ class SoundOutputTest {
             if (noDevice) {
                 throw new SinkException("no device", null);
             }
-            FakeSink sink = test.new FakeSink();
+            FakeSink sink = new FakeSink(onWrite);
             sink.failAfter = failNextAfter;
             failNextAfter = Integer.MAX_VALUE;
             sinks.add(sink);
@@ -91,7 +100,6 @@ class SoundOutputTest {
     }
 
     private SoundOutput start(Callable<SampleBank> bank) {
-        opener.test = this;
         PlaybackClock clock = new PlaybackClock();
         output = AudioOutput.start(bank, new SplittableRandom(3), clock, opener, unavailable::add, now::get,
                 AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
@@ -266,7 +274,6 @@ class SoundOutputTest {
 
     @Test
     void closingDetachesItsClockFollowerAndClosingTwiceIsIdempotent() throws Exception {
-        opener.test = this;
         PlaybackClock clock = new PlaybackClock();
         AtomicInteger nanoReads = new AtomicInteger();
         output = AudioOutput.start(() -> Synthetic.bankOf(Synthetic.constant(0.5f, 480)), new SplittableRandom(3),
@@ -296,59 +303,28 @@ class SoundOutputTest {
 
     @Test
     void publicStartLoadsBuiltInBankAndPlaysThroughAnInjectedOpener() throws Exception {
-        final class PacedSink implements AudioSink {
-            final List<short[]> blocks = new CopyOnWriteArrayList<>();
-            volatile boolean closed;
-
-            @Override
-            public int queuedFrames() {
-                return 0;
-            }
-
-            @Override
-            public void write(short[] block) {
-                blocks.add(block.clone());
-                // Real System.nanoTime drives the public factory, so pace writes lightly like a real sink.
-                LockSupport.parkNanos(2 * MS);
-            }
-
-            @Override
-            public void close() {
-                closed = true;
-            }
-
-            boolean heardSomething() {
-                return blocks.stream().anyMatch(block -> Synthetic.onset(block, 0) >= 0);
-            }
-        }
-
-        List<PacedSink> sinks = new CopyOnWriteArrayList<>();
-        AudioSink.Opener pacedOpener = () -> {
-            PacedSink sink = new PacedSink();
-            sinks.add(sink);
-            return sink;
-        };
+        // Real System.nanoTime drives the public factory, so pace writes lightly like a real sink.
+        FakeOpener pacedOpener = new FakeOpener(() -> LockSupport.parkNanos(2 * MS));
 
         PlaybackClock clock = new PlaybackClock();
         output = SoundOutput.start(clock, new SplittableRandom(3), pacedOpener, unavailable::add);
         assertThat(output.volume()).isEqualTo(SoundOutput.DEFAULT_VOLUME);
         assertThat(output.muted()).isFalse();
 
-        await(() -> sinks.size() == 1 && sinks.getFirst().closed);
-        assertThat(sinks.getFirst().blocks).as("the probe plays nothing").isEmpty();
+        await(() -> pacedOpener.sinks.size() == 1 && pacedOpener.sinks.getFirst().closed);
+        assertThat(pacedOpener.sinks.getFirst().blocks).as("the probe plays nothing").isEmpty();
 
         // A contact at 0.06 s (rest at 0.08 s) is within ClockFollower's 0.10 s extrapolation cap and within
         // lateTolerance (0.05 s) even if the built-in sample bank took longer than 0.10 s to load.
         output.play(List.of(throwOf(recording(1, 0.08f, List.of(floorHit(0.06f, 0, 1f))), 0)));
 
-        await(() -> sinks.size() == 2 && sinks.get(1).closed);
-        assertThat(sinks.get(1).heardSomething()).as("built-in sample bank rendered audible sound").isTrue();
+        await(() -> pacedOpener.sinks.size() == 2 && pacedOpener.sinks.get(1).closed);
+        assertThat(pacedOpener.sinks.get(1).heardSomething()).as("built-in sample bank rendered audible sound").isTrue();
         assertThat(unavailable).isEmpty();
     }
 
     @Test
     void throwsCarryingDistinctTraysPlayTheirFloorCategories() throws Exception {
-        opener.test = this;
         PlaybackClock clock = new PlaybackClock();
         List<Impact> impacts = new CopyOnWriteArrayList<>();
         ImpactObserver observer = new ImpactObserver() {

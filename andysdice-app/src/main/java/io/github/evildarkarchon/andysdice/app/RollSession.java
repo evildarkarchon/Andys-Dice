@@ -314,8 +314,9 @@ final class RollSession implements AutoCloseable {
 
     /**
      * Immutable overrides for real multi-adapter seams ({@link Pulses}, {@link Generators}, wall {@link Clock}, and
-     * audio). Single-adapter internals ({@code Platform::runLater}, {@link BuiltInTrays#defaultTray()}, and
-     * {@link Notices}) remain internal to {@link RollSession}.
+     * sound output via {@link #withAudio(AudioSink.Opener)} or {@link #withSound(Clatter.Starter)}). Single-adapter
+     * internals ({@code Platform::runLater}, {@link BuiltInTrays#defaultTray()}, and {@link Notices}) remain internal
+     * to {@link RollSession}.
      */
     static final class Adapters {
 
@@ -374,6 +375,9 @@ final class RollSession implements AutoCloseable {
         /**
          * Returns a copy starting the real {@link SoundOutput} over the given {@link AudioSink.Opener}.
          *
+         * <p>Replaces the same sound-starter slot as {@link #withSound(Clatter.Starter)}; whichever is called later
+         * wins.
+         *
          * @param opener opens the audio sink
          * @return an updated immutable {@link Adapters}
          * @throws NullPointerException if {@code opener} is null
@@ -385,6 +389,9 @@ final class RollSession implements AutoCloseable {
 
         /**
          * Returns a copy starting sound through the given {@link Clatter.Starter}.
+         *
+         * <p>Replaces the same sound-starter slot as {@link #withAudio(AudioSink.Opener)}; whichever is called later
+         * wins.
          *
          * @param starter starts the {@link SoundOutput}
          * @return an updated immutable {@link Adapters}

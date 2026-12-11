@@ -12,9 +12,6 @@ import io.github.evildarkarchon.andysdice.render.Look;
 import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import io.github.evildarkarchon.andysdice.sound.AudioSink;
 import io.github.evildarkarchon.andysdice.sound.MixFormat;
-import io.github.evildarkarchon.andysdice.sound.ScreenProjection;
-import io.github.evildarkarchon.andysdice.sound.SoundOutput;
-import io.github.evildarkarchon.andysdice.sound.SoundThrow;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -196,7 +193,7 @@ class RollSessionTest {
                 .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
                 .withAudio(SilentAudioSink::open);
         assertThat(customized).isNotSameAs(live);
-        assertThat(live.withSound((clock, random, listener) -> new NoOpSoundOutput())).isNotSameAs(live);
+        assertThat(live.withSound((clock, random, listener) -> new FakeSoundOutput())).isNotSameAs(live);
     }
 
     @Test
@@ -225,7 +222,7 @@ class RollSessionTest {
                         }))
                 .adapters(a -> a.withSound((c, r, l) -> {
                     secondSoundStarts.incrementAndGet();
-                    return new NoOpSoundOutput();
+                    return new FakeSoundOutput();
                 }))
                 .open());
 
@@ -260,7 +257,7 @@ class RollSessionTest {
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
                         .withSound((c, r, l) -> {
                             firstSoundStarts.incrementAndGet();
-                            return new NoOpSoundOutput();
+                            return new FakeSoundOutput();
                         }))
                 .adapters(a -> a.withAudio(() -> {
                     secondAudioOpens.incrementAndGet();
@@ -733,40 +730,5 @@ class RollSessionTest {
         public void attachSession(BooleanSupplier resting, Consumer<Notice> notices) {
             delegate.attachSession(resting, notices);
         }
-    }
-
-    /** Minimal {@link SoundOutput} stand-in for adapter composition checks. */
-    private static final class NoOpSoundOutput implements SoundOutput {
-        private double volume = SoundOutput.DEFAULT_VOLUME;
-        private boolean muted;
-
-        @Override
-        public void play(List<SoundThrow> throwsOf) {}
-
-        @Override
-        public void setVolume(double volume) {
-            this.volume = volume;
-        }
-
-        @Override
-        public double volume() {
-            return volume;
-        }
-
-        @Override
-        public void setMuted(boolean muted) {
-            this.muted = muted;
-        }
-
-        @Override
-        public boolean muted() {
-            return muted;
-        }
-
-        @Override
-        public void setProjection(ScreenProjection projection) {}
-
-        @Override
-        public void close() {}
     }
 }
