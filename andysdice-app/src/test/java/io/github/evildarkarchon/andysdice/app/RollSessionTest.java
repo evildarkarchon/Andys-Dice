@@ -11,7 +11,6 @@ import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.render.Look;
 import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import io.github.evildarkarchon.andysdice.sound.AudioSink;
-import io.github.evildarkarchon.andysdice.sound.ImpactObserver;
 import io.github.evildarkarchon.andysdice.sound.MixFormat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -186,12 +185,7 @@ class RollSessionTest {
         assertThatThrownBy(() -> live.withGenerators(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> live.withWallClock(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> live.withAudio(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> live.withAudio(null, System::nanoTime, ImpactObserver.NONE))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> live.withAudio(SilentAudioSink::open, null, ImpactObserver.NONE))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> live.withAudio(SilentAudioSink::open, System::nanoTime, null))
-                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> live.withSound(null)).isInstanceOf(NullPointerException.class);
 
         RollSession.Adapters customized = live
                 .withPulses(new HandPulses())
@@ -199,6 +193,7 @@ class RollSessionTest {
                 .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
                 .withAudio(SilentAudioSink::open);
         assertThat(customized).isNotSameAs(live);
+        assertThat(live.withSound((clock, random, listener) -> new FakeSoundOutput())).isNotSameAs(live);
     }
 
     @Test
@@ -212,7 +207,7 @@ class RollSessionTest {
         Generators generators = new Generators(faces, new SplittableRandom(7), new SplittableRandom(9));
         SettableClock wallClock = new SettableClock(WALL_START, ZoneOffset.UTC);
         AtomicInteger firstAudioOpens = new AtomicInteger();
-        AtomicInteger secondAudioOpens = new AtomicInteger();
+        AtomicInteger secondSoundStarts = new AtomicInteger();
 
         stage = fromFx(Stage::new);
         StandInTray tray = fromFx(() -> new StandInTray(clock));
@@ -225,14 +220,15 @@ class RollSessionTest {
                             firstAudioOpens.incrementAndGet();
                             return SilentAudioSink.open();
                         }))
-                .adapters(a -> a.withAudio(() -> {
-                    secondAudioOpens.incrementAndGet();
-                    return SilentAudioSink.open();
-                }, System::nanoTime, ImpactObserver.NONE))
+                .adapters(a -> a.withSound((c, r, l) -> {
+                    secondSoundStarts.incrementAndGet();
+                    return new FakeSoundOutput();
+                }))
                 .open());
 
-        assertThat(await(() -> secondAudioOpens.get() >= 1, Duration.ofSeconds(10))).isTrue();
-        assertThat(firstAudioOpens.get()).as("second adapters() audio override replaced the first").isZero();
+        assertThat(secondSoundStarts.get()).isEqualTo(1);
+        assertThat(firstAudioOpens.get()).as("second adapters() sound override replaced the first audio opener")
+                .isZero();
 
         // First adapters() overrides (generators and wallClock) remained intact after the second call.
         onFx(() -> session.controller().roll(RollExpressions.valid("1d6")));
@@ -243,6 +239,34 @@ class RollSessionTest {
             assertThat(roll.total()).isEqualTo(5);
             assertThat(roll.at()).isEqualTo(WALL_START);
         });
+    }
+
+    @Test
+    void withAudioReplacesAnEarlierWithSoundOverride() throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
+        AtomicInteger firstSoundStarts = new AtomicInteger();
+        AtomicInteger secondAudioOpens = new AtomicInteger();
+
+        stage = fromFx(Stage::new);
+        StandInTray tray = fromFx(() -> new StandInTray(clock));
+
+        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, physics)
+                .adapters(a -> a.withPulses(new HandPulses())
+                        .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
+                        .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
+                        .withSound((c, r, l) -> {
+                            firstSoundStarts.incrementAndGet();
+                            return new FakeSoundOutput();
+                        }))
+                .adapters(a -> a.withAudio(() -> {
+                    secondAudioOpens.incrementAndGet();
+                    return SilentAudioSink.open();
+                }))
+                .open());
+
+        assertThat(await(() -> secondAudioOpens.get() >= 1, Duration.ofSeconds(10))).isTrue();
+        assertThat(firstSoundStarts.get()).as("withAudio replaced the earlier withSound override").isZero();
     }
 
     @Test

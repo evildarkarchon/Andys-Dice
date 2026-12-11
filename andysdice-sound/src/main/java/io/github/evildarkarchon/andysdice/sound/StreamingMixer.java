@@ -45,10 +45,7 @@ import java.util.random.RandomGenerator;
  * {@link #stop}, {@link #setVolume}, {@link #setMuted} and {@link #setProjection} may be called from any
  * thread; they take effect from the next block. Volume changes apply to impacts already playing.
  */
-public final class StreamingMixer {
-
-    /** The default volume (ADR-0012 "Controls"): 70%, unmuted. */
-    public static final double DEFAULT_VOLUME = 0.7;
+final class StreamingMixer {
 
     private static final double BLOCK_SECONDS = (double) MixFormat.BLOCK_FRAMES / MixFormat.SAMPLE_RATE;
 
@@ -86,7 +83,7 @@ public final class StreamingMixer {
     private final MixerTunables tunables;
     private final ImpactObserver observer;
     private final Queue<Command> commands = new ConcurrentLinkedQueue<>();
-    private volatile double volume = DEFAULT_VOLUME;
+    private volatile double volume = SoundOutput.DEFAULT_VOLUME;
     private volatile boolean muted;
     private volatile ScreenProjection projection = ScreenProjection.CENTRE;
 
@@ -107,7 +104,7 @@ public final class StreamingMixer {
      * @param bank the slices to play
      * @param soundRandom the sound generator: every variation choice draws from it and nothing else does
      */
-    public StreamingMixer(SampleBank bank, RandomGenerator soundRandom) {
+    StreamingMixer(SampleBank bank, RandomGenerator soundRandom) {
         this(bank, soundRandom, MixerTunables.DEFAULTS, ImpactObserver.NONE);
     }
 
@@ -119,7 +116,7 @@ public final class StreamingMixer {
      * @param tunables the shaping numbers
      * @param observer told, on the audio thread, of every impact started and every event dropped
      */
-    public StreamingMixer(SampleBank bank, RandomGenerator soundRandom, MixerTunables tunables,
+    StreamingMixer(SampleBank bank, RandomGenerator soundRandom, MixerTunables tunables,
             ImpactObserver observer) {
         this.bank = Objects.requireNonNull(bank, "bank");
         this.random = Objects.requireNonNull(soundRandom, "soundRandom");
@@ -135,7 +132,7 @@ public final class StreamingMixer {
      *
      * @param soundThrow the accepted Attempt's Recording, placed on the playback clock
      */
-    public void play(SoundThrow soundThrow) {
+    void play(SoundThrow soundThrow) {
         commands.add(new Play(Objects.requireNonNull(soundThrow, "soundThrow")));
     }
 
@@ -143,7 +140,7 @@ public final class StreamingMixer {
      * Drops every Throw queued before this call and silences every impact playing, from the next block on
      * (for example when the sink fails). Any thread may call this.
      */
-    public void stop() {
+    void stop() {
         commands.add(new Stop());
     }
 
@@ -153,7 +150,7 @@ public final class StreamingMixer {
      * @param volume the linear gain, 0 to 1
      * @throws IllegalArgumentException if it is out of range
      */
-    public void setVolume(double volume) {
+    void setVolume(double volume) {
         if (!(volume >= 0 && volume <= 1)) {
             throw new IllegalArgumentException("A volume lies in [0, 1]: " + volume);
         }
@@ -165,7 +162,7 @@ public final class StreamingMixer {
      *
      * @return the linear gain, 0 to 1
      */
-    public double volume() {
+    double volume() {
         return volume;
     }
 
@@ -175,7 +172,7 @@ public final class StreamingMixer {
      *
      * @param muted {@code true} to mute
      */
-    public void setMuted(boolean muted) {
+    void setMuted(boolean muted) {
         this.muted = muted;
     }
 
@@ -184,7 +181,7 @@ public final class StreamingMixer {
      *
      * @return {@code true} if it is
      */
-    public boolean muted() {
+    boolean muted() {
         return muted;
     }
 
@@ -193,7 +190,7 @@ public final class StreamingMixer {
      *
      * @param projection the current camera's projection, an immutable snapshot
      */
-    public void setProjection(ScreenProjection projection) {
+    void setProjection(ScreenProjection projection) {
         this.projection = Objects.requireNonNull(projection, "projection");
     }
 
@@ -203,7 +200,7 @@ public final class StreamingMixer {
      *
      * @return {@code true} when the next block would be silent and so would every one after it
      */
-    public boolean idle() {
+    boolean idle() {
         return active.isEmpty() && voices.isEmpty() && commands.isEmpty();
     }
 
@@ -215,7 +212,7 @@ public final class StreamingMixer {
      * @param out receives {@link MixFormat#BLOCK_FRAMES} frames, interleaved left and right
      * @throws IllegalArgumentException if the time or speed isn't usable or {@code out} isn't one block long
      */
-    public void render(double playbackTime, double speed, short[] out) {
+    void render(double playbackTime, double speed, short[] out) {
         if (!Double.isFinite(playbackTime) || !(speed > 0) || !Double.isFinite(speed)) {
             throw new IllegalArgumentException("A block needs a finite time and a positive speed: "
                     + playbackTime + ", " + speed);
@@ -449,7 +446,7 @@ public final class StreamingMixer {
     /** Starts one impact: picks its slice, draws its jitter, pans it and adds its voice. */
     private void start(ActiveThrow at, int index, long frame, int within) {
         ContactEvent event = at.events.get(index);
-        SoundCategory category = categoryOf(at.soundThrow, event);
+        SoundCategory category = categoryOf(at.traySounds, event);
         int slice = pickSlice(category);
         // The draws are always in this order and always from the sound generator: slice, pitch, gain.
         double pitchJitter = tunables.pitchJitter() * (2 * random.nextDouble() - 1);
@@ -560,10 +557,10 @@ public final class StreamingMixer {
         return other == BodyKind.DIE || other == BodyKind.FROZEN_DIE;
     }
 
-    private static SoundCategory categoryOf(SoundThrow soundThrow, ContactEvent event) {
+    private static SoundCategory categoryOf(TraySounds traySounds, ContactEvent event) {
         return switch (event.other().kind()) {
-            case FLOOR -> soundThrow.tray().floor();
-            case WALL -> soundThrow.tray().wall();
+            case FLOOR -> traySounds.floor();
+            case WALL -> traySounds.wall();
             case DIE, FROZEN_DIE -> SoundCategory.DIE_ON_DIE;
         };
     }
@@ -605,6 +602,7 @@ public final class StreamingMixer {
     /** A Throw being played, with a decision per event. Audio thread only. */
     private final class ActiveThrow {
         final SoundThrow soundThrow;
+        final TraySounds traySounds;
         final List<ContactEvent> events;
         final State[] states;
         final float[] rests;
@@ -613,6 +611,7 @@ public final class StreamingMixer {
 
         ActiveThrow(SoundThrow soundThrow) {
             this.soundThrow = soundThrow;
+            this.traySounds = TraySounds.of(soundThrow.tray());
             this.events = soundThrow.recording().contacts();
             this.states = new State[events.size()];
             java.util.Arrays.fill(states, State.PENDING);

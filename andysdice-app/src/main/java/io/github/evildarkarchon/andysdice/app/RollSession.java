@@ -4,15 +4,12 @@ import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.sound.AudioSink;
-import io.github.evildarkarchon.andysdice.sound.ImpactObserver;
-import io.github.evildarkarchon.andysdice.sound.LineSink;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
-import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -264,8 +261,7 @@ final class RollSession implements AutoCloseable {
                         tray::setQualityPreset);
 
                 // 9. Start SoundOutput via Clatter, attach Clatter to controller, and bind tray.panTo.
-                sound = Clatter.output(clock, generators.soundVariation(), adapters.audioOpener(), notices,
-                        adapters.nanoTime(), adapters.impacts());
+                sound = Clatter.output(clock, generators.soundVariation(), adapters.soundStarter(), notices);
                 Clatter.attach(controller, sound);
                 tray.panTo(sound::setProjection);
 
@@ -318,34 +314,29 @@ final class RollSession implements AutoCloseable {
 
     /**
      * Immutable overrides for real multi-adapter seams ({@link Pulses}, {@link Generators}, wall {@link Clock}, and
-     * audio). Single-adapter internals ({@code Platform::runLater}, {@link BuiltInTrays#defaultTray()}, and
-     * {@link Notices}) remain internal to {@link RollSession}.
+     * sound output via {@link #withAudio(AudioSink.Opener)} or {@link #withSound(Clatter.Starter)}). Single-adapter
+     * internals ({@code Platform::runLater}, {@link BuiltInTrays#defaultTray()}, and {@link Notices}) remain internal
+     * to {@link RollSession}.
      */
     static final class Adapters {
 
         /**
          * Production defaults: {@link Pulses} backed by {@link PulsePacer} on the playback clock, {@link Generators}
-         * seeded from {@code SecureRandom}, wall {@link Clock} in the system default zone, and audio using
-         * {@link LineSink}, {@link System#nanoTime()}, and {@link ImpactObserver#NONE}.
+         * seeded from {@code SecureRandom}, wall {@link Clock} in the system default zone, and sound started via
+         * {@link SoundOutput#start(PlaybackClock, java.util.random.RandomGenerator, SoundOutput.Listener)}.
          */
-        static final Adapters LIVE = new Adapters(null, null, null, LineSink::open, System::nanoTime,
-                ImpactObserver.NONE);
+        static final Adapters LIVE = new Adapters(null, null, null, SoundOutput::start);
 
         private final Pulses pulses;
         private final Generators generators;
         private final Clock wallClock;
-        private final AudioSink.Opener audioOpener;
-        private final LongSupplier nanoTime;
-        private final ImpactObserver impacts;
+        private final Clatter.Starter soundStarter;
 
-        private Adapters(Pulses pulses, Generators generators, Clock wallClock, AudioSink.Opener audioOpener,
-                LongSupplier nanoTime, ImpactObserver impacts) {
+        private Adapters(Pulses pulses, Generators generators, Clock wallClock, Clatter.Starter soundStarter) {
             this.pulses = pulses;
             this.generators = generators;
             this.wallClock = wallClock;
-            this.audioOpener = audioOpener;
-            this.nanoTime = nanoTime;
-            this.impacts = impacts;
+            this.soundStarter = soundStarter;
         }
 
         /**
@@ -356,8 +347,7 @@ final class RollSession implements AutoCloseable {
          * @throws NullPointerException if {@code pulses} is null
          */
         Adapters withPulses(Pulses pulses) {
-            return new Adapters(Objects.requireNonNull(pulses, "pulses"), generators, wallClock, audioOpener,
-                    nanoTime, impacts);
+            return new Adapters(Objects.requireNonNull(pulses, "pulses"), generators, wallClock, soundStarter);
         }
 
         /**
@@ -368,8 +358,7 @@ final class RollSession implements AutoCloseable {
          * @throws NullPointerException if {@code generators} is null
          */
         Adapters withGenerators(Generators generators) {
-            return new Adapters(pulses, Objects.requireNonNull(generators, "generators"), wallClock, audioOpener,
-                    nanoTime, impacts);
+            return new Adapters(pulses, Objects.requireNonNull(generators, "generators"), wallClock, soundStarter);
         }
 
         /**
@@ -380,35 +369,36 @@ final class RollSession implements AutoCloseable {
          * @throws NullPointerException if {@code wallClock} is null
          */
         Adapters withWallClock(Clock wallClock) {
-            return new Adapters(pulses, generators, Objects.requireNonNull(wallClock, "wallClock"), audioOpener,
-                    nanoTime, impacts);
+            return new Adapters(pulses, generators, Objects.requireNonNull(wallClock, "wallClock"), soundStarter);
         }
 
         /**
-         * Returns a copy using the given {@link AudioSink.Opener}, keeping the current real-time source and impact
-         * observer.
+         * Returns a copy starting the real {@link SoundOutput} over the given {@link AudioSink.Opener}.
+         *
+         * <p>Replaces the same sound-starter slot as {@link #withSound(Clatter.Starter)}; whichever is called later
+         * wins.
          *
          * @param opener opens the audio sink
          * @return an updated immutable {@link Adapters}
          * @throws NullPointerException if {@code opener} is null
          */
         Adapters withAudio(AudioSink.Opener opener) {
-            return new Adapters(pulses, generators, wallClock, Objects.requireNonNull(opener, "opener"), nanoTime,
-                    impacts);
+            Objects.requireNonNull(opener, "opener");
+            return withSound((clock, random, listener) -> SoundOutput.start(clock, random, opener, listener));
         }
 
         /**
-         * Returns a copy using the given audio opener, monotonic real-time source, and impact observer.
+         * Returns a copy starting sound through the given {@link Clatter.Starter}.
          *
-         * @param opener opens the audio sink
-         * @param nanoTime monotonic real-time source in nanoseconds
-         * @param impacts observer told of every impact started or dropped
+         * <p>Replaces the same sound-starter slot as {@link #withAudio(AudioSink.Opener)}; whichever is called later
+         * wins.
+         *
+         * @param starter starts the {@link SoundOutput}
          * @return an updated immutable {@link Adapters}
-         * @throws NullPointerException if any argument is null
+         * @throws NullPointerException if {@code starter} is null
          */
-        Adapters withAudio(AudioSink.Opener opener, LongSupplier nanoTime, ImpactObserver impacts) {
-            return new Adapters(pulses, generators, wallClock, Objects.requireNonNull(opener, "opener"),
-                    Objects.requireNonNull(nanoTime, "nanoTime"), Objects.requireNonNull(impacts, "impacts"));
+        Adapters withSound(Clatter.Starter starter) {
+            return new Adapters(pulses, generators, wallClock, Objects.requireNonNull(starter, "starter"));
         }
 
         private Pulses resolvePulses(PlaybackClock clock) {
@@ -423,16 +413,8 @@ final class RollSession implements AutoCloseable {
             return wallClock != null ? wallClock : Clock.systemDefaultZone();
         }
 
-        private AudioSink.Opener audioOpener() {
-            return audioOpener;
-        }
-
-        private LongSupplier nanoTime() {
-            return nanoTime;
-        }
-
-        private ImpactObserver impacts() {
-            return impacts;
+        private Clatter.Starter soundStarter() {
+            return soundStarter;
         }
     }
 

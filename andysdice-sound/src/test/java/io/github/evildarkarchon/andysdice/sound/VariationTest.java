@@ -99,7 +99,7 @@ class VariationTest {
         float last = events.getLast().time();
         Recording recording = recording(kinds.length, last + 0.1f, events);
         Rig rig = new Rig(Synthetic.distinctBank(8), 5, MixerTunables.DEFAULTS.withJitter(0, 0));
-        rig.mixer.play(new SoundThrow(recording, List.of(kinds), 0, Synthetic.FELT_AND_WOOD));
+        rig.mixer.play(new SoundThrow(recording, List.of(kinds), 0, Synthetic.GREEN_FELT));
         rig.run(last + 0.3, 1);
 
         Map<DieKind, List<Double>> offsets = new EnumMap<>(DieKind.class);
@@ -128,7 +128,7 @@ class VariationTest {
                 MixerTunables.DEFAULTS.withJitter(0, 0));
         ContactEvent hit = floorHit(0.1f, 0, 0.5f);
         rig.mixer.play(new SoundThrow(recording(1, 0.2f, List.of(hit)), List.of(DieKind.D4), 0,
-                Synthetic.FELT_AND_WOOD));
+                Synthetic.GREEN_FELT));
         rig.run(0.3, 1);
 
         Impact impact = rig.impactOf(hit);

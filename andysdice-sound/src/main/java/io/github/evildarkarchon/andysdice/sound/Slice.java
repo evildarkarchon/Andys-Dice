@@ -6,7 +6,7 @@ package io.github.evildarkarchon.andysdice.sound;
  *
  * <p>Instances are immutable and safe to share between threads.
  */
-public final class Slice {
+final class Slice {
 
     private final float[] samples;
 
@@ -21,7 +21,7 @@ public final class Slice {
      * @return the slice
      * @throws IllegalArgumentException if there are no samples or one is out of range
      */
-    public static Slice of(float[] samples) {
+    static Slice of(float[] samples) {
         if (samples.length == 0) {
             throw new IllegalArgumentException("A slice needs at least one sample");
         }
@@ -38,7 +38,7 @@ public final class Slice {
      *
      * @return the length in frames, at least 1
      */
-    public int length() {
+    int length() {
         return samples.length;
     }
 
@@ -49,7 +49,7 @@ public final class Slice {
      * @return the sample, in [-1, 1]
      * @throws ArrayIndexOutOfBoundsException if the index is out of range
      */
-    public float sample(int index) {
+    float sample(int index) {
         return samples[index];
     }
 }

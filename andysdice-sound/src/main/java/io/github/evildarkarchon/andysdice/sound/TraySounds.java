@@ -5,19 +5,19 @@ import java.util.Objects;
 
 /**
  * Which categories a Tray's floor and walls sound like: its floor kind and wall material (ADR-0010,
- * ADR-0012 "Categories"). The app maps a Tray file's keys to these.
+ * ADR-0012 "Categories"). The mixer maps a Tray file's keys to these.
  *
  * @param floor the floor's category
  * @param wall the walls' category
  */
-public record TraySounds(SoundCategory floor, SoundCategory wall) {
+record TraySounds(SoundCategory floor, SoundCategory wall) {
 
     /**
      * Checks the floor is a floor and the walls are walls.
      *
      * @throws IllegalArgumentException if either names the wrong kind of category
      */
-    public TraySounds {
+    TraySounds {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(wall, "wall");
         if (!floor.isFloor() || !wall.isWall()) {
@@ -32,7 +32,7 @@ public record TraySounds(SoundCategory floor, SoundCategory wall) {
      * @param tray the Tray
      * @return its floor's and walls' categories
      */
-    public static TraySounds of(Tray tray) {
+    static TraySounds of(Tray tray) {
         SoundCategory floor = switch (tray.floor().surface()) {
             case FELT -> SoundCategory.FELT_FLOOR;
             case LEATHER -> SoundCategory.LEATHER_FLOOR;

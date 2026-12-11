@@ -2,6 +2,7 @@ package io.github.evildarkarchon.andysdice.sound;
 
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.simulation.Recording;
+import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import java.util.List;
 import java.util.Objects;
 
@@ -12,9 +13,9 @@ import java.util.Objects;
  * @param recording the accepted Attempt's Recording; only its contacts make sound
  * @param kinds the Die Kind of each recorded Die, in the Recording's order (for each kind's pitch offset)
  * @param start the playback time, in seconds, at which the Recording's Release plays
- * @param tray what the Tray's floor and walls sound like
+ * @param tray the Tray the Throw was made into
  */
-public record SoundThrow(Recording recording, List<DieKind> kinds, double start, TraySounds tray) {
+public record SoundThrow(Recording recording, List<DieKind> kinds, double start, Tray tray) {
 
     /**
      * Copies the kinds and checks there is one per recorded Die.
