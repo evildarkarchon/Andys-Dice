@@ -48,6 +48,7 @@ final class StandInTray extends Region implements TraySurface {
     private final List<Report> reports = new ArrayList<>();
     private final List<Look> looks = new ArrayList<>();
     private final List<QualityPreset> qualityPresets = new ArrayList<>();
+    private Consumer<? super CameraPanning> panListener;
     private ChainPlayback showing;
     private double shownTime;
     private int shows;
@@ -92,7 +93,19 @@ final class StandInTray extends Region implements TraySurface {
 
     @Override
     public void panTo(Consumer<? super CameraPanning> listener) {
-        Objects.requireNonNull(listener, "listener");
+        panListener = Objects.requireNonNull(listener, "listener");
+    }
+
+    /**
+     * Delivers a camera-panning snapshot to the listener registered via {@link #panTo}, if any.
+     *
+     * @param panning the camera projection snapshot
+     */
+    void emitPan(CameraPanning panning) {
+        Objects.requireNonNull(panning, "panning");
+        if (panListener != null) {
+            panListener.accept(panning);
+        }
     }
 
     /**
