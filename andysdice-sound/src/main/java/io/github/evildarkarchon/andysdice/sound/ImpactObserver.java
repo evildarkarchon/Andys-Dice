@@ -6,7 +6,7 @@ import io.github.evildarkarchon.andysdice.core.simulation.ContactEvent;
  * Told what the mixer does with each contact event, on the audio thread, while a block renders. Tests and
  * diagnostics use it; it must return quickly and must not call back into the mixer.
  */
-public interface ImpactObserver {
+interface ImpactObserver {
 
     /** An observer that ignores everything. */
     ImpactObserver NONE = new ImpactObserver() {

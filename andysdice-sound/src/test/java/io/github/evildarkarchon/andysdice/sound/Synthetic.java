@@ -5,6 +5,8 @@ import io.github.evildarkarchon.andysdice.core.simulation.ContactBody;
 import io.github.evildarkarchon.andysdice.core.simulation.ContactEvent;
 import io.github.evildarkarchon.andysdice.core.simulation.Recording;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
+import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -20,8 +22,8 @@ final class Synthetic {
     /** A world point that projects nowhere in particular (the default projection centres everything). */
     static final Vector3 ORIGIN = Vector3.ZERO;
 
-    /** The Tray surfaces every synthetic Throw is played on. */
-    static final TraySounds FELT_AND_WOOD = new TraySounds(SoundCategory.FELT_FLOOR, SoundCategory.WOOD_WALL);
+    /** The Tray every synthetic Throw is played into (felt floor, wooden walls). */
+    static final Tray GREEN_FELT = BuiltInTrays.find("01-green-felt").orElseThrow();
 
     private Synthetic() {
     }
@@ -115,7 +117,7 @@ final class Synthetic {
 
     /** A Throw of d6s, played from playback time {@code start}. */
     static SoundThrow throwOf(Recording recording, double start) {
-        return new SoundThrow(recording, Collections.nCopies(recording.dice(), DieKind.D6), start, FELT_AND_WOOD);
+        return new SoundThrow(recording, Collections.nCopies(recording.dice(), DieKind.D6), start, GREEN_FELT);
     }
 
     /** The index of the first frame whose left or right sample isn't zero, or -1 if all are silent. */

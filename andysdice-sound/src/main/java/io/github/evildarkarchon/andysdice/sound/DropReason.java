@@ -1,7 +1,7 @@
 package io.github.evildarkarchon.andysdice.sound;
 
 /** Why the mixer let a contact event pass silently (ADR-0012 "Shaping lives in the sound module"). */
-public enum DropReason {
+enum DropReason {
     /** Its impulse was below the cull threshold, a fraction of its category's full-scale impulse. */
     CULLED,
     /** It came after its Die was at rest. */

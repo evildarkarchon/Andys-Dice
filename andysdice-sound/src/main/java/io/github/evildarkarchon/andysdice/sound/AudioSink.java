@@ -2,16 +2,16 @@ package io.github.evildarkarchon.andysdice.sound;
 
 /**
  * The sink seam (ADR-0012): where rendered blocks go to be heard. It only has to accept a stream, since the
- * mixer does the scheduling, pitch and voices itself. {@link LineSink} is the {@code javax.sound.sampled}
- * one; an OpenAL Soft streaming source is the named fallback behind this seam.
+ * mixer does the scheduling, pitch and voices itself. The default sink is a {@code javax.sound.sampled} line;
+ * an OpenAL Soft streaming source is the named fallback behind this seam.
  *
  * <p>A sink is used by the audio thread only.
  */
 public interface AudioSink extends AutoCloseable {
 
     /**
-     * Opens a sink on the default device; {@code LineSink::open} in the app. {@link SoundOutput} opens one for
-     * each Throw it plays, on the audio thread.
+     * Opens a sink on the audio device. {@link SoundOutput} opens one for each Throw it plays, on the audio
+     * thread.
      */
     @FunctionalInterface
     interface Opener {

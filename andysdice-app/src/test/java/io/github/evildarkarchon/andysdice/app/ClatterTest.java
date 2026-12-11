@@ -4,12 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.DiceScene;
 import io.github.evildarkarchon.andysdice.sound.ScreenProjection;
 import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
-import io.github.evildarkarchon.andysdice.sound.TraySounds;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -120,7 +120,7 @@ class ClatterTest extends HeadlessUiTest {
         assertThat(sound.plays()).hasSize(1);
         List<SoundThrow> queued = sound.plays().getFirst();
         assertThat(queued).hasSize(chain.plan().throwChain().size()).hasSizeGreaterThan(1);
-        TraySounds greenFelt = TraySounds.of(BuiltInTrays.find("01-green-felt").orElseThrow());
+        Tray greenFelt = BuiltInTrays.find("01-green-felt").orElseThrow();
         for (int k = 0; k < queued.size(); k++) {
             SoundThrow played = queued.get(k);
             assertThat(played.start()).isEqualTo(2.5 + chain.throwStart(k));
@@ -182,8 +182,8 @@ class ClatterTest extends HeadlessUiTest {
         pickTray("Walnut board");
         playToRest();
 
-        TraySounds greenFelt = TraySounds.of(BuiltInTrays.find("01-green-felt").orElseThrow());
-        TraySounds walnutBoard = TraySounds.of(BuiltInTrays.find("03-walnut-board").orElseThrow());
+        Tray greenFelt = BuiltInTrays.find("01-green-felt").orElseThrow();
+        Tray walnutBoard = BuiltInTrays.find("03-walnut-board").orElseThrow();
         assertThat(sound.plays()).hasSize(1);
         assertThat(sound.plays().getFirst()).isNotEmpty().allSatisfy(
                 played -> assertThat(played.tray()).as("the first Roll keeps Green felt").isEqualTo(greenFelt));

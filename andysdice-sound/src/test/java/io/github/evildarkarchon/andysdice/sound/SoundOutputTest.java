@@ -5,7 +5,10 @@ import static io.github.evildarkarchon.andysdice.sound.Synthetic.recording;
 import static io.github.evildarkarchon.andysdice.sound.Synthetic.throwOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
+import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -341,5 +344,43 @@ class SoundOutputTest {
         await(() -> sinks.size() == 2 && sinks.get(1).closed);
         assertThat(sinks.get(1).heardSomething()).as("built-in sample bank rendered audible sound").isTrue();
         assertThat(unavailable).isEmpty();
+    }
+
+    @Test
+    void throwsCarryingDistinctTraysPlayTheirFloorCategories() throws Exception {
+        opener.test = this;
+        PlaybackClock clock = new PlaybackClock();
+        List<Impact> impacts = new CopyOnWriteArrayList<>();
+        ImpactObserver observer = new ImpactObserver() {
+            @Override
+            public void started(Impact impact) {
+                impacts.add(impact);
+            }
+        };
+        output = AudioOutput.start(() -> Synthetic.bankOf(Synthetic.constant(0.5f, 480)), new SplittableRandom(3),
+                clock, opener, unavailable::add, now::get, AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS,
+                observer);
+        await(() -> opener.sinks.size() == 1 && opener.sinks.getFirst().closed);
+
+        Tray greenFelt = BuiltInTrays.find("01-green-felt").orElseThrow();
+        Tray walnutBoard = BuiltInTrays.find("03-walnut-board").orElseThrow();
+
+        SoundThrow feltThrow = new SoundThrow(recording(1, 0.08f, List.of(floorHit(0.02f, 0, 1f))),
+                List.of(DieKind.D6), 0, greenFelt);
+        output.play(List.of(feltThrow));
+        await(() -> opener.sinks.size() == 2 && opener.sinks.get(1).closed);
+
+        double secondStart = now.get() / 1e9;
+        clock.advance(secondStart);
+        SoundThrow walnutThrow = new SoundThrow(recording(1, 0.08f, List.of(floorHit(0.02f, 0, 1f))),
+                List.of(DieKind.D6), secondStart, walnutBoard);
+        output.play(List.of(walnutThrow));
+        await(() -> opener.sinks.size() == 3 && opener.sinks.get(2).closed);
+
+        assertThat(impacts).hasSize(2);
+        assertThat(impacts.get(0).soundThrow()).isSameAs(feltThrow);
+        assertThat(impacts.get(0).category()).isEqualTo(SoundCategory.FELT_FLOOR);
+        assertThat(impacts.get(1).soundThrow()).isSameAs(walnutThrow);
+        assertThat(impacts.get(1).category()).isEqualTo(SoundCategory.WOOD_FLOOR);
     }
 }

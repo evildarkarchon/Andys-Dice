@@ -106,39 +106,6 @@ final class AudioOutput implements SoundOutput {
         return output;
     }
 
-    /**
-     * Temporary bridge for the legacy {@code SoundOutput.start(..., ClockFollower, ...)} overloads while
-     * {@code andysdice-app} migrates to the new factory.
-     *
-     * @param bank loads the sample bank, on the audio thread
-     * @param soundRandom the sound generator
-     * @param follower the playback clock as the audio thread sees it, on {@code nanoTime}'s time base
-     * @param opener opens a sink on the default device
-     * @param listener told when no device can be opened
-     * @param nanoTime the real-time source, read once per block
-     * @param audioDelay the A/V offset: how much later than its playback moment each sound is heard
-     * @param tunables the mixer's shaping numbers
-     * @param observer told, on the audio thread, of every impact started and every event dropped
-     * @return the running output
-     */
-    static AudioOutput startLegacy(Callable<SampleBank> bank, RandomGenerator soundRandom, ClockFollower follower,
-            AudioSink.Opener opener, Listener listener, LongSupplier nanoTime, Duration audioDelay,
-            MixerTunables tunables, ImpactObserver observer) {
-        Objects.requireNonNull(bank, "bank");
-        Objects.requireNonNull(soundRandom, "soundRandom");
-        Objects.requireNonNull(follower, "follower");
-        Objects.requireNonNull(opener, "opener");
-        Objects.requireNonNull(listener, "listener");
-        Objects.requireNonNull(nanoTime, "nanoTime");
-        long delayNanos = Objects.requireNonNull(audioDelay, "audioDelay").toNanos();
-        Objects.requireNonNull(tunables, "tunables");
-        Objects.requireNonNull(observer, "observer");
-        AudioOutput output = new AudioOutput(bank, soundRandom, null, follower, opener, listener, nanoTime,
-                delayNanos, tunables, observer);
-        output.thread.start();
-        return output;
-    }
-
     @Override
     public void play(List<SoundThrow> throwsOf) {
         List<SoundThrow> batch = List.copyOf(throwsOf);
@@ -190,9 +157,7 @@ final class AudioOutput implements SoundOutput {
     @Override
     public void close() {
         closed = true;
-        if (clock != null) {
-            clock.removeListener(follower);
-        }
+        clock.removeListener(follower);
         // Wakes the thread from waiting for a Throw; a block being written finishes first.
         thread.interrupt();
         try {

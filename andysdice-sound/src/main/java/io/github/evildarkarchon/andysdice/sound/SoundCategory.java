@@ -5,7 +5,7 @@ package io.github.evildarkarchon.andysdice.sound;
  * material, and on another Die. A Frozen Die counts as a Die (ADR-0006); the Dice Set's material doesn't
  * change the sound (ADR-0009).
  */
-public enum SoundCategory {
+enum SoundCategory {
     /** A Die on a felt floor. */
     FELT_FLOOR,
     /** A Die on a leather floor. */
@@ -24,7 +24,7 @@ public enum SoundCategory {
      *
      * @return {@code true} for the three floor kinds
      */
-    public boolean isFloor() {
+    boolean isFloor() {
         return this == FELT_FLOOR || this == LEATHER_FLOOR || this == WOOD_FLOOR;
     }
 
@@ -33,7 +33,7 @@ public enum SoundCategory {
      *
      * @return {@code true} for the two wall materials
      */
-    public boolean isWall() {
+    boolean isWall() {
         return this == WOOD_WALL || this == LEATHER_WALL;
     }
 }
