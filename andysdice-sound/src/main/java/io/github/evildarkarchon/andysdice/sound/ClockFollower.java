@@ -2,6 +2,7 @@ package io.github.evildarkarchon.andysdice.sound;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 /**
@@ -32,10 +33,12 @@ final class ClockFollower implements PlaybackClock.Listener {
     private record Snapshot(double time, double speed, long nanos) {
     }
 
+    private final AtomicReference<PlaybackClock> clock;
     private final LongSupplier nanoTime;
     private volatile Snapshot snapshot;
 
     private ClockFollower(PlaybackClock clock, LongSupplier nanoTime) {
+        this.clock = new AtomicReference<>(clock);
         this.nanoTime = nanoTime;
         this.snapshot = new Snapshot(clock.time(), clock.speed(), nanoTime.getAsLong());
     }
@@ -58,6 +61,17 @@ final class ClockFollower implements PlaybackClock.Listener {
     @Override
     public void advanced(PlaybackClock clock) {
         snapshot = new Snapshot(clock.time(), clock.speed(), nanoTime.getAsLong());
+    }
+
+    /**
+     * Detaches this follower from the {@link PlaybackClock} it was following. Safe and idempotent from any thread,
+     * including if called more than once or when not attached to a clock.
+     */
+    void detach() {
+        PlaybackClock attached = clock.getAndSet(null);
+        if (attached != null) {
+            attached.removeListener(this);
+        }
     }
 
     /**

@@ -6,15 +6,12 @@ import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.DiceScene;
-import io.github.evildarkarchon.andysdice.sound.ScreenProjection;
 import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import javafx.scene.AccessibleAttribute;
 import javafx.scene.control.Label;
 import javafx.scene.input.KeyCode;
@@ -45,65 +42,6 @@ class ClatterTest extends HeadlessUiTest {
             unavailableListener = listener;
             return sound;
         }));
-    }
-
-    /** Synchronous {@link SoundOutput} test double capturing calls at the seam. */
-    private static final class FakeSoundOutput implements SoundOutput {
-        private final List<List<SoundThrow>> plays = new ArrayList<>();
-        private final List<ScreenProjection> projections = new ArrayList<>();
-        private double volume = SoundOutput.DEFAULT_VOLUME;
-        private boolean muted;
-        private boolean closed;
-
-        @Override
-        public void play(List<SoundThrow> throwsOf) {
-            plays.add(List.copyOf(throwsOf));
-        }
-
-        @Override
-        public void setVolume(double volume) {
-            if (!(volume >= 0 && volume <= 1)) {
-                throw new IllegalArgumentException("volume out of range: " + volume);
-            }
-            this.volume = volume;
-        }
-
-        @Override
-        public double volume() {
-            return volume;
-        }
-
-        @Override
-        public void setMuted(boolean muted) {
-            this.muted = muted;
-        }
-
-        @Override
-        public boolean muted() {
-            return muted;
-        }
-
-        @Override
-        public void setProjection(ScreenProjection projection) {
-            projections.add(Objects.requireNonNull(projection, "projection"));
-        }
-
-        @Override
-        public void close() {
-            closed = true;
-        }
-
-        List<List<SoundThrow>> plays() {
-            return List.copyOf(plays);
-        }
-
-        List<ScreenProjection> projections() {
-            return List.copyOf(projections);
-        }
-
-        boolean closed() {
-            return closed;
-        }
     }
 
     @Test

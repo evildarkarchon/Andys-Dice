@@ -60,4 +60,15 @@ class ClockFollowerTest {
         assertThat(follower.at(0).time()).isZero();
         assertThat(follower.at(0).speed()).isEqualTo(1);
     }
+
+    @Test
+    void detachingStopsFollowingTheClockAndIsIdempotent() {
+        advance(1_000 * MS, 1.0);
+
+        follower.detach();
+        follower.detach();
+
+        advance(1_010 * MS, 2.0);
+        assertThat(follower.at(1_010 * MS).time()).isCloseTo(1.01, within(1e-12));
+    }
 }

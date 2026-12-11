@@ -35,7 +35,6 @@ final class AudioOutput implements SoundOutput {
 
     private final Callable<SampleBank> bank;
     private final RandomGenerator soundRandom;
-    private final PlaybackClock clock;
     private final ClockFollower follower;
     private final AudioSink.Opener opener;
     private final Listener listener;
@@ -56,12 +55,11 @@ final class AudioOutput implements SoundOutput {
     // Audio thread only: whether a device has been missing since the last open, so the log says it once.
     private boolean missing;
 
-    private AudioOutput(Callable<SampleBank> bank, RandomGenerator soundRandom, PlaybackClock clock,
-            ClockFollower follower, AudioSink.Opener opener, Listener listener, LongSupplier nanoTime,
-            long delayNanos, MixerTunables tunables, ImpactObserver observer) {
+    private AudioOutput(Callable<SampleBank> bank, RandomGenerator soundRandom, ClockFollower follower,
+            AudioSink.Opener opener, Listener listener, LongSupplier nanoTime, long delayNanos,
+            MixerTunables tunables, ImpactObserver observer) {
         this.bank = bank;
         this.soundRandom = soundRandom;
-        this.clock = clock;
         this.follower = follower;
         this.opener = opener;
         this.listener = listener;
@@ -100,7 +98,7 @@ final class AudioOutput implements SoundOutput {
         Objects.requireNonNull(tunables, "tunables");
         Objects.requireNonNull(observer, "observer");
         ClockFollower follower = ClockFollower.follow(clock, nanoTime);
-        AudioOutput output = new AudioOutput(bank, soundRandom, clock, follower, opener, listener, nanoTime,
+        AudioOutput output = new AudioOutput(bank, soundRandom, follower, opener, listener, nanoTime,
                 delayNanos, tunables, observer);
         output.thread.start();
         return output;
@@ -157,7 +155,7 @@ final class AudioOutput implements SoundOutput {
     @Override
     public void close() {
         closed = true;
-        clock.removeListener(follower);
+        follower.detach();
         // Wakes the thread from waiting for a Throw; a block being written finishes first.
         thread.interrupt();
         try {
