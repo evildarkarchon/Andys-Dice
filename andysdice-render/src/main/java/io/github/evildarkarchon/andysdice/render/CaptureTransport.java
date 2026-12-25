@@ -9,6 +9,7 @@ import static org.lwjgl.opengl.GL15C.glBindBuffer;
 import static org.lwjgl.opengl.GL21C.GL_PIXEL_PACK_BUFFER;
 
 import java.nio.IntBuffer;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import org.lwjgl.BufferUtils;
 
@@ -27,6 +28,53 @@ final class CaptureTransport implements FrameTransport {
 
     /** Creates a transport with nothing to capture yet. */
     CaptureTransport() {}
+
+    /**
+     * Hands over {@code frame}, arms capture and requests one draw atomically in a single render-thread message. Any
+     * thread; never blocks.
+     *
+     * @param renderer the renderer this transport was started with
+     * @param frame the frame snapshot to draw and capture
+     * @return the still, or the exception the capture failed with
+     */
+    CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame) {
+        Objects.requireNonNull(renderer, "renderer");
+        Objects.requireNonNull(frame, "frame");
+        return renderer.submit(() -> {
+            if (pending != null) {
+                throw new IllegalStateException("a still is already being taken");
+            }
+            CompletableFuture<Still> still = new CompletableFuture<>();
+            pending = still;
+            renderer.render(frame);
+            return still;
+        }).thenCompose(still -> still);
+    }
+
+    /**
+     * Updates the physical render target size, hands over {@code frame}, arms capture and requests one draw
+     * atomically in a single render-thread message. Any thread; never blocks.
+     *
+     * @param renderer the renderer this transport was started with
+     * @param frame the frame snapshot to draw and capture
+     * @param width requested width in physical pixels; values below 1 are clamped to 1
+     * @param height requested height in physical pixels; values below 1 are clamped to 1
+     * @return the still, or the exception the capture failed with
+     */
+    CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame, int width, int height) {
+        Objects.requireNonNull(renderer, "renderer");
+        Objects.requireNonNull(frame, "frame");
+        return renderer.submit(() -> {
+            if (pending != null) {
+                throw new IllegalStateException("a still is already being taken");
+            }
+            CompletableFuture<Still> still = new CompletableFuture<>();
+            pending = still;
+            renderer.resize(width, height);
+            renderer.render(frame);
+            return still;
+        }).thenCompose(still -> still);
+    }
 
     /**
      * Changes the scene and captures the first frame drawn after the change. Any thread; never blocks.
