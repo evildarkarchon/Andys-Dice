@@ -38,15 +38,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * A Roll's whole lifecycle, driven only through the roll controller's interface (roll, cancel the Queued Roll,
@@ -590,21 +595,25 @@ class RollControllerTest {
 
         physics.finish();
 
-        assertThat(status()).isEqualTo(new RollStatus.Lost(valid("1d6")));
-        assertThat(underWay()).isFalse();
-        assertThat(queued()).isEmpty();
-        assertThat(latest().settled()).isTrue();
-        assertThat(pulses.running).isFalse();
+        assertPhysicsCrashAbandoned(controller, "1d6",
+                "IllegalStateException: the scripted simulator was told to fail");
         assertThat(tray.chains).isEmpty();
         assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
-        assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("IllegalStateException: the scripted simulator was told to fail")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        // Further Rolls are ignored once abandoned.
-        controller.roll(valid("1d4"));
-        assertThat(physics.held).isNull();
-        assertThat(queued()).isEmpty();
+    }
+
+    @Test
+    void anAsyncCompletionExceptionFromPhysicsIsUnwrappedWhenReportedToFailureGuard() {
+        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
+        RollController controller = startPendingRollWithQueuedAndWaitingLook(pending);
+
+        // Matches PhysicsWorker.submit (CompletableFuture.supplyAsync), which wraps job exceptions in
+        // CompletionException.
+        pending.completeExceptionally(new CompletionException(new IllegalStateException("Jolt solver crashed")));
+
+        assertPhysicsCrashAbandoned(controller, "1d6", "IllegalStateException: Jolt solver crashed");
+        assertThat(failures.failure().cause()).doesNotContain("CompletionException");
+        assertThat(tray.chains).isEmpty();
+        assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
     }
 
     @Test
@@ -628,18 +637,9 @@ class RollControllerTest {
         assertThat(fxQueue).as("synchronous failure does not defer through fxThread").isEmpty();
         assertThat(statuses()).containsExactly(new RollStatus.PreSimulating(valid("1d6")),
                 new RollStatus.Lost(valid("1d6")));
-        assertThat(underWay()).isFalse();
-        assertThat(queued()).isEmpty();
-        assertThat(latest().settled()).isTrue();
-        assertThat(pulses.running).isFalse();
+        assertPhysicsCrashAbandoned(controller, "1d6", "RejectedExecutionException: physics worker closed");
         assertThat(tray.chains).isEmpty();
         assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
-        assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("RejectedExecutionException: physics worker closed")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        controller.roll(valid("1d4"));
-        assertThat(queued()).isEmpty();
         assertThat(statuses()).hasSize(2);
     }
 
@@ -663,17 +663,7 @@ class RollControllerTest {
 
         frames(54);
 
-        assertThat(status()).isEqualTo(new RollStatus.Lost(valid("1d8")));
-        assertThat(underWay()).isFalse();
-        assertThat(queued()).isEmpty();
-        assertThat(latest().settled()).isTrue();
-        assertThat(pulses.running).isFalse();
-        assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("LinkageError: native physics fault")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        controller.roll(valid("1d4"));
-        assertThat(queued()).isEmpty();
+        assertPhysicsCrashAbandoned(controller, "1d8", "LinkageError: native physics fault");
     }
 
     @Test
@@ -686,66 +676,30 @@ class RollControllerTest {
 
         assertThat(statuses()).containsExactly(new RollStatus.PreSimulating(valid("1d6")),
                 new RollStatus.Lost(valid("1d6")));
-        assertThat(underWay()).isFalse();
-        assertThat(latest().settled()).isTrue();
+        assertPhysicsCrashAbandoned(controller, "1d6", "NullPointerException: planned");
         assertThat(tray.chains).isEmpty();
-        assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("NullPointerException: planned")
-                .contains(FailureGuard.PHYSICS_THREAD);
     }
 
-    @Test
-    void aNullRollPlanFromPhysicsLosesTheRollAbandonsAndReportsIllegalStateException() {
-        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
-                Runnable::run);
-        controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
-        controller.roll(valid("1d6"));
-        controller.roll(valid("1d8"));
-        controller.setLook(new Look(ONYX, WALNUT, LightRig.STUDIO));
-
-        pending.complete(null);
-
-        assertThat(status()).isEqualTo(new RollStatus.Lost(valid("1d6")));
-        assertThat(underWay()).isFalse();
-        assertThat(queued()).isEmpty();
-        assertThat(latest().settled()).isTrue();
-        assertThat(tray.chains).isEmpty();
-        assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
-        assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("IllegalStateException")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        controller.roll(valid("1d4"));
-        assertThat(queued()).isEmpty();
+    private static Stream<Arguments> impossibleRollPlans() {
+        return Stream.of(
+                Arguments.of("null RollPlan", null, List.of("IllegalStateException")),
+                Arguments.of("RollPlan.Invalid",
+                        new RollPlan.Invalid(new ParseError("impossible parse error", Span.at(0))),
+                        List.of("IllegalStateException", "impossible parse error")));
     }
 
-    @Test
-    void anInvalidRollPlanFromPhysicsLosesTheRollAbandonsAndReportsIllegalStateException() {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("impossibleRollPlans")
+    void anImpossibleRollPlanFromPhysicsLosesTheRollAbandonsAndReportsIllegalStateException(
+            String label, RollPlan plan, List<String> expectedCauseParts) {
         CompletableFuture<RollPlan> pending = new CompletableFuture<>();
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
-                Runnable::run);
-        controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
-        controller.roll(valid("1d6"));
-        controller.roll(valid("1d8"));
-        controller.setLook(new Look(ONYX, WALNUT, LightRig.STUDIO));
+        RollController controller = startPendingRollWithQueuedAndWaitingLook(pending);
 
-        pending.complete(new RollPlan.Invalid(new ParseError("impossible parse error", Span.at(0))));
+        pending.complete(plan);
 
-        assertThat(status()).isEqualTo(new RollStatus.Lost(valid("1d6")));
-        assertThat(underWay()).isFalse();
-        assertThat(queued()).isEmpty();
-        assertThat(latest().settled()).isTrue();
+        assertPhysicsCrashAbandoned(controller, "1d6", expectedCauseParts);
         assertThat(tray.chains).isEmpty();
         assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
-        assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("IllegalStateException")
-                .contains("impossible parse error")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        controller.roll(valid("1d4"));
-        assertThat(queued()).isEmpty();
     }
 
     @Test
@@ -773,8 +727,10 @@ class RollControllerTest {
         assertThat(published).hasSize(snapshotsBefore);
     }
 
-    @Test
-    void aNullPlanArrivingAfterAbandonIsStillReportedToFailureGuard() {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("impossibleRollPlans")
+    void anImpossiblePlanArrivingAfterAbandonIsStillReportedToFailureGuard(
+            String label, RollPlan plan, List<String> expectedCauseParts) {
         CompletableFuture<RollPlan> pending = new CompletableFuture<>();
         RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
                 Runnable::run);
@@ -782,32 +738,50 @@ class RollControllerTest {
         controller.abandon();
         RollStatus lost = status();
 
-        pending.complete(null);
+        pending.complete(plan);
 
         assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("IllegalStateException")
-                .contains(FailureGuard.PHYSICS_THREAD);
+        String cause = failures.failure().cause();
+        assertThat(cause).contains(FailureGuard.PHYSICS_THREAD);
+        expectedCauseParts.forEach(part -> assertThat(cause).contains(part));
         assertThat(status()).isSameAs(lost);
     }
 
-    @Test
-    void anInvalidPlanArrivingAfterAbandonIsStillReportedToFailureGuard() {
-        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
+    private RollController startPendingRollWithQueuedAndWaitingLook(CompletableFuture<RollPlan> pending) {
         RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
                 Runnable::run);
+        controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
         controller.roll(valid("1d6"));
-        controller.abandon();
-        RollStatus lost = status();
+        controller.roll(valid("1d8"));
+        controller.setLook(new Look(ONYX, WALNUT, LightRig.STUDIO));
+        assertThat(status()).isInstanceOf(RollStatus.PreSimulating.class);
+        assertThat(queued()).contains("1d8");
+        assertThat(tray.looks.getLast().tray()).isEqualTo(FELT);
+        return controller;
+    }
 
-        pending.complete(new RollPlan.Invalid(new ParseError("post-abandon invalid", Span.at(0))));
+    private void assertPhysicsCrashAbandoned(RollController controller, String lostExpression,
+            String... expectedCauseParts) {
+        assertPhysicsCrashAbandoned(controller, lostExpression, List.of(expectedCauseParts));
+    }
 
+    private void assertPhysicsCrashAbandoned(RollController controller, String lostExpression,
+            List<String> expectedCauseParts) {
+        assertThat(status()).isEqualTo(new RollStatus.Lost(valid(lostExpression)));
+        assertThat(underWay()).isFalse();
+        assertThat(queued()).isEmpty();
+        assertThat(latest().settled()).isTrue();
+        assertThat(pulses.running).isFalse();
         assertThat(failures.failure()).isNotNull();
-        assertThat(failures.failure().cause())
-                .contains("IllegalStateException")
-                .contains("post-abandon invalid")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        assertThat(status()).isSameAs(lost);
+        String cause = failures.failure().cause();
+        assertThat(cause).contains(FailureGuard.PHYSICS_THREAD);
+        expectedCauseParts.forEach(part -> assertThat(cause).contains(part));
+        // Further Rolls are ignored once abandoned.
+        int snapshotsAfterCrash = published.size();
+        controller.roll(valid("1d4"));
+        assertThat(physics.held).isNull();
+        assertThat(queued()).isEmpty();
+        assertThat(published).hasSize(snapshotsAfterCrash);
     }
 
     @Test

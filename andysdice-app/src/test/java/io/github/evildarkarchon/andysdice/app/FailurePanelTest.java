@@ -210,33 +210,13 @@ class FailurePanelTest extends HeadlessUiTest {
     void anAsyncPreSimulationFailureEndsTheSessionShowsThePanelAndLosesTheRoll() throws Exception {
         physics.setHolding(true);
         simulator.failNext();
-        onFx(() -> {
-            ui().expressionBox().setText("2d6");
-            pressEnterInBox();
-            ui().expressionBox().setText("1d8");
-            pressEnterInBox();
-        });
+        submitTwoRollsInBox();
         assertThat(fromFx(() -> rollState().status())).isInstanceOf(RollStatus.PreSimulating.class);
         assertThat(queuedRoll()).contains("1d8");
 
         onFx(physics::finish);
 
-        assertThat(await(this::panelShown, WAIT)).isTrue();
-        assertThat(fromFx(() -> panel().cause().getText()))
-                .contains("IllegalStateException: the scripted simulator was told to fail")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        assertThat(fromFx(() -> panel().logPath().getText())).contains(log.file().toString());
-        assertThat(fromFx(() -> ui().tray().getScene())).isNull();
-        assertThat(fromFx(() -> ui().sidebar().isDisabled())).isTrue();
-        assertThat(fromFx(() -> ui().toolbar().isDisabled())).isTrue();
-        assertThat(fromFx(() -> rollState().status())).isEqualTo(new RollStatus.Lost(valid("2d6")));
-        assertThat(fromFx(() -> ui().resultStrip().text())).isEmpty();
-        assertThat(queuedRoll()).isEmpty();
-        assertThat(fromFx(() -> entry().nextChip().isVisible())).isFalse();
-        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
-        assertThat(tray.shows()).isZero();
-        assertThat(Files.readString(log.file(), StandardCharsets.UTF_8))
-                .contains("IllegalStateException: the scripted simulator was told to fail");
+        assertPhysicsCrashPanelAndLostRoll("IllegalStateException: the scripted simulator was told to fail");
     }
 
     @Test
@@ -246,27 +226,9 @@ class FailurePanelTest extends HeadlessUiTest {
         };
         restartApp();
 
-        onFx(() -> {
-            ui().expressionBox().setText("2d6");
-            pressEnterInBox();
-            ui().expressionBox().setText("1d8");
-            pressEnterInBox();
-        });
+        submitTwoRollsInBox();
 
-        assertThat(await(this::panelShown, WAIT)).isTrue();
-        assertThat(fromFx(() -> panel().cause().getText()))
-                .contains("RejectedExecutionException: physics worker closed")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        assertThat(fromFx(() -> panel().logPath().getText())).contains(log.file().toString());
-        assertThat(fromFx(() -> ui().tray().getScene())).isNull();
-        assertThat(fromFx(() -> ui().sidebar().isDisabled())).isTrue();
-        assertThat(fromFx(() -> ui().toolbar().isDisabled())).isTrue();
-        assertThat(fromFx(() -> rollState().status())).isEqualTo(new RollStatus.Lost(valid("2d6")));
-        assertThat(fromFx(() -> ui().resultStrip().text())).isEmpty();
-        assertThat(queuedRoll()).isEmpty();
-        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
-        assertThat(tray.shows()).isZero();
-        assertThat(guard.failure()).isNotNull();
+        assertPhysicsCrashPanelAndLostRoll("RejectedExecutionException: physics worker closed");
         assertThat(quits).isEmpty();
         onFx(() -> panel().quitButton().fire());
         assertThat(quits).hasSize(1);
@@ -463,6 +425,34 @@ class FailurePanelTest extends HeadlessUiTest {
         assertThat(fromFx(() -> saved().dialog().isPresent())).isFalse();
         assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
         assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+    }
+
+    private void submitTwoRollsInBox() throws Exception {
+        onFx(() -> {
+            ui().expressionBox().setText("2d6");
+            pressEnterInBox();
+            ui().expressionBox().setText("1d8");
+            pressEnterInBox();
+        });
+    }
+
+    private void assertPhysicsCrashPanelAndLostRoll(String expectedCause) throws Exception {
+        assertThat(await(this::panelShown, WAIT)).isTrue();
+        assertThat(fromFx(() -> panel().cause().getText()))
+                .contains(expectedCause)
+                .contains(FailureGuard.PHYSICS_THREAD);
+        assertThat(fromFx(() -> panel().logPath().getText())).contains(log.file().toString());
+        assertThat(fromFx(() -> ui().tray().getScene())).isNull();
+        assertThat(fromFx(() -> ui().sidebar().isDisabled())).isTrue();
+        assertThat(fromFx(() -> ui().toolbar().isDisabled())).isTrue();
+        assertThat(fromFx(() -> rollState().status())).isEqualTo(new RollStatus.Lost(valid("2d6")));
+        assertThat(fromFx(() -> ui().resultStrip().text())).isEmpty();
+        assertThat(queuedRoll()).isEmpty();
+        assertThat(fromFx(() -> entry().nextChip().isVisible())).isFalse();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
+        assertThat(tray.shows()).isZero();
+        assertThat(guard.failure()).isNotNull();
+        assertThat(Files.readString(log.file(), StandardCharsets.UTF_8)).contains(expectedCause);
     }
 
     /** Throws {@code error} on a new thread with that name, uncaught, and waits for the thread to end. */

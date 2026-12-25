@@ -14,7 +14,11 @@ import java.util.Optional;
  */
 sealed interface RollStatus {
 
-    /** The text the result strip shows for this status. */
+    /**
+     * Returns the text the result strip shows for this status.
+     *
+     * @return the result-strip text
+     */
     String text();
 
     /** Nothing has been rolled yet: the first-run Tray is empty (spec §3.2 "First run"). */
@@ -35,7 +39,11 @@ sealed interface RollStatus {
      */
     sealed interface UnderWay extends RollStatus permits PreSimulating, Playing {
 
-        /** @return what is being rolled */
+        /**
+         * Returns the Roll Expression under way.
+         *
+         * @return what is being rolled
+         */
         RollExpression expression();
     }
 
