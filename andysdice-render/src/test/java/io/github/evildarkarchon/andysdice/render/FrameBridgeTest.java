@@ -315,7 +315,7 @@ class FrameBridgeTest {
 
     @Test
     void thereIsOnlyOneRenderThreadPerRun() {
-        assertThatThrownBy(() -> DiceRenderer.start(view, RenderFrame.EMPTY))
+        assertThatThrownBy(() -> HeadlessFx.call(() -> DiceRenderer.start(view, RenderFrame.EMPTY)))
                 .isInstanceOf(IllegalStateException.class);
     }
 

@@ -1,6 +1,7 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.lwjgl.opengl.GL11C.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11C.glGetError;
@@ -139,6 +140,18 @@ class QualityPresetSceneTest {
     }
 
     @Test
+    void captureTakeValidatesNullArgumentsEagerly() {
+        assertThatThrownBy(() -> capture.take((DiceRenderer) null, RenderFrame.EMPTY))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> capture.take(renderer, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> capture.take((DiceRenderer) null, RenderFrame.EMPTY, SIZE, SIZE))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> capture.take(renderer, null, SIZE, SIZE))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void unifiedFboAttachmentsFollowQualityPresetsAndReuseHandlesInPlace() throws Exception {
         RenderFrame frame = BASE_TRAY.withDice(TWO_DICE);
         drainGlErrors();
@@ -221,6 +234,34 @@ class QualityPresetSceneTest {
         assertThat(resizedLow.hasOutputDepth()).isFalse();
         assertThat(resizedLow.hasScene()).isTrue();
         assertThat(resizedLow.hasResolve()).isFalse();
+
+        // Direct fallback (!needsScene): 1x1 under LOW attaches outputDepth and detaches/frees scene buffers while
+        // reusing every FBO handle, then resizing to 120x80 reclaims outputDepth.
+        Still direct = capture.take(renderer, frame.withQualityPreset(QualityPreset.LOW), 1, 1)
+                .get(20, TimeUnit.SECONDS);
+        FboDiagnostics directDiag = diagnostics();
+        assertNoGlError("LOW 1x1 direct fallback");
+        assertThat(direct.width()).isEqualTo(1);
+        assertThat(direct.height()).isEqualTo(1);
+        assertThat(directDiag.outputFbo()).isEqualTo(outputFbo);
+        assertThat(directDiag.sceneFbo()).isEqualTo(sceneFbo);
+        assertThat(directDiag.resolveFbo()).isEqualTo(resolveFbo);
+        assertThat(directDiag.hasOutputDepth()).as("1x1 LOW direct fallback attaches outputDepth").isTrue();
+        assertThat(directDiag.hasScene()).as("1x1 LOW direct fallback frees scene storage").isFalse();
+        assertThat(directDiag.hasResolve()).as("1x1 LOW direct fallback has no resolve storage").isFalse();
+
+        Still reclaimed = capture.take(renderer, frame.withQualityPreset(QualityPreset.LOW), 120, 80)
+                .get(20, TimeUnit.SECONDS);
+        FboDiagnostics reclaimedDiag = diagnostics();
+        assertNoGlError("LOW 120x80 after direct fallback");
+        assertThat(reclaimed.width()).isEqualTo(120);
+        assertThat(reclaimed.height()).isEqualTo(80);
+        assertThat(reclaimedDiag.outputFbo()).isEqualTo(outputFbo);
+        assertThat(reclaimedDiag.sceneFbo()).isEqualTo(sceneFbo);
+        assertThat(reclaimedDiag.resolveFbo()).isEqualTo(resolveFbo);
+        assertThat(reclaimedDiag.hasOutputDepth()).as("resizing to 120x80 reclaims outputDepth").isFalse();
+        assertThat(reclaimedDiag.hasScene()).as("120x80 LOW reallocates scene storage").isTrue();
+        assertThat(reclaimedDiag.hasResolve()).isFalse();
     }
 
     /** Draws a D20 and a D6 of a Dice Set in the Tray under {@code preset}, filling much of the frame. */
