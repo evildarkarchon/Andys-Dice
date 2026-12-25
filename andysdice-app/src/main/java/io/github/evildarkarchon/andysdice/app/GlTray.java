@@ -3,14 +3,14 @@ package io.github.evildarkarchon.andysdice.app;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.DiceRenderer;
 import io.github.evildarkarchon.andysdice.render.FrameView;
 import io.github.evildarkarchon.andysdice.render.GlDriver;
 import io.github.evildarkarchon.andysdice.render.GpuBench;
 import io.github.evildarkarchon.andysdice.render.LightRig;
 import io.github.evildarkarchon.andysdice.render.Look;
 import io.github.evildarkarchon.andysdice.render.QualityPreset;
-import io.github.evildarkarchon.andysdice.render.RenderThread;
+import io.github.evildarkarchon.andysdice.render.RenderFrame;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import io.github.evildarkarchon.andysdice.render.camera.TrayCamera;
 import java.util.Objects;
@@ -22,13 +22,13 @@ import javafx.scene.Node;
 
 /**
  * The GL Tray: the app's adapter behind the Tray seam ({@link TraySurface}), the sibling of the stand-in tray the
- * headless UI tests mount. It is the GL renderer's {@link FrameView}, fed by the render thread through ADR-0002's
- * frame transport, drawing every Die of each Roll through the {@link DiceScene} (#38), seen through the settle-in
- * {@link TrayCamera} on the playback clock, which the Player can orbit and zoom (#46).
+ * headless UI tests mount. It is the GL renderer's {@link FrameView}, driven by {@link DiceRenderer} with immutable
+ * {@link RenderFrame} snapshots (#38, #99), seen through the settle-in {@link TrayCamera} on the playback clock,
+ * which the Player can orbit and zoom (#46).
  *
- * <p>It owns everything that touches GL: starting and closing the render thread and watching for its death, the
- * Dice scene, the frame view, the camera with its gestures and aspect fitting, the slow-GPU watch (ADR-0014), the
- * Quality Preset, and where sound is panned from. To the bench and the first-motion timer it offers narrow hooks
+ * <p>It owns everything that touches GL: starting and closing the {@link DiceRenderer} and watching for its death,
+ * the latest {@link RenderFrame}, the frame view, the camera with its gestures and aspect fitting, the slow-GPU
+ * watch (ADR-0014), and where sound is panned from. To the bench and the first-motion timer it offers narrow hooks
  * instead of those internals: {@link #onFramePresented}, {@link #driver()} and {@link #gpuBench()}.
  *
  * <p>Thread contract: started, driven and closed on the JavaFX Application Thread, like the controller that drives
@@ -42,13 +42,12 @@ final class GlTray implements TraySurface, AutoCloseable {
      */
     private static final BooleanSupplier REDUCED_MOTION = () -> Platform.getPreferences().isReducedMotion();
 
-    private final RenderThread renderer;
-    private final DiceScene scene;
+    private final DiceRenderer renderer;
     private final FrameView view;
     private final TrayCamera camera;
     private final SlowGpuWatch slowGpu;
-    // Read by the slow-GPU watch when it judges a Throw; set on the JavaFX thread.
-    private volatile QualityPreset quality = QualityPreset.DEFAULT;
+    // Latest frame handed to the renderer; updated on the JavaFX thread, read by the slow-GPU watch.
+    private volatile RenderFrame frame;
     private ChainPlayback showing;
     // Null until panTo: then told each camera the Tray is drawn from, for panning (#59).
     private Consumer<? super CameraPanning> panning;
@@ -58,15 +57,15 @@ final class GlTray implements TraySurface, AutoCloseable {
     /** The Throw of a chain in motion at a frame, as the slow-GPU watch tells Throws apart (by chain identity). */
     private record ThrowInMotion(ChainPlayback chain, int throwIndex) {}
 
-    private GlTray(RenderThread renderer, DiceScene scene, FrameView view, TrayCamera camera) {
+    private GlTray(DiceRenderer renderer, FrameView view, TrayCamera camera, RenderFrame initial) {
         this.renderer = renderer;
-        this.scene = scene;
         this.view = view;
         this.camera = camera;
+        this.frame = initial;
         // Every frame's GPU time, measured on the render thread, judged per Throw (ADR-0014). It never changes the
-        // preset; it only reads it to suggest the one below. Safe before attachSession: no Roll can be submitted
-        // until a session attaches.
-        this.slowGpu = new SlowGpuWatch(this::postNotice, () -> quality);
+        // preset; it only reads it from the latest frame to suggest the one below. Safe before attachSession: no Roll
+        // can be submitted until a session attaches.
+        this.slowGpu = new SlowGpuWatch(this::postNotice, () -> frame.qualityPreset());
         renderer.setOnGpuTime(slowGpu::frame);
         // Every framing fits the view's shape.
         view.widthProperty().addListener((property, was, now) -> fitAspect());
@@ -74,7 +73,7 @@ final class GlTray implements TraySurface, AutoCloseable {
     }
 
     /**
-     * Starts the GL context on the render thread, eagerly, so no OpenGL 3.3 fails here, at start-up, and draws the
+     * Starts the GL context on the render thread, eagerly, so no OpenGL 3.3 fails here, at start-up, and seeds the
      * first-run Tray, empty, in the default look ({@link BuiltInTrays#defaultTray()}, {@link LightRig#DEFAULT}, and
      * {@link QualityPreset#DEFAULT}) before the Look and Settings tabs apply the Player's saved choices.
      *
@@ -88,25 +87,21 @@ final class GlTray implements TraySurface, AutoCloseable {
         Objects.requireNonNull(clock, "clock");
         Objects.requireNonNull(failures, "failures");
         Tray tray = BuiltInTrays.defaultTray();
-        DiceScene scene = new DiceScene();
-        scene.setTray(tray);
-        scene.setLightRig(LightRig.DEFAULT);
-        // The default until the Settings tab applies the Player's saved preset (#60).
-        scene.setQualityPreset(QualityPreset.DEFAULT);
         // Reduced motion follows the system (spec §3.2), read as each pose is worked out, so a change applies at once.
         TrayCamera camera = new TrayCamera(clock, Framing.of(tray.geometry()), REDUCED_MOTION);
-        scene.setCamera(camera.camera());
+        // The default look and Quality Preset until the Look and Settings tabs apply the Player's saved choices (#60).
+        RenderFrame initial = RenderFrame.EMPTY
+                .withTray(tray)
+                .withLightRig(LightRig.DEFAULT)
+                .withQualityPreset(QualityPreset.DEFAULT)
+                .withCamera(camera.camera());
         FrameView view = new FrameView();
-        RenderThread renderer = RenderThread.start(view.transport(), scene);
+        // DiceRenderer wires view's transport and physical-pixel size listener internally; the first layout draws the
+        // empty first-run Tray from initial.
+        DiceRenderer renderer = DiceRenderer.start(view, initial);
         // A render thread that ends before close() is dead, whatever killed it; nothing restarts it (ADR-0002).
         failures.watch(FailureGuard.RENDER_THREAD, renderer.stopped());
-        // The view reports its physical size (and again after a move to a monitor with another scale) straight to the
-        // render thread, which applies the 2.07 Mpx render-target cap below High (ADR-0014); JavaFX scales a capped
-        // frame up.
-        view.setOnTargetSizeChanged(renderer::resize);
-        // The first-run Tray is empty; draw it once so the view isn't blank until the first Roll.
-        renderer.requestFrame();
-        return new GlTray(renderer, scene, view, camera);
+        return new GlTray(renderer, view, camera, initial);
     }
 
     @Override
@@ -129,12 +124,12 @@ final class GlTray implements TraySurface, AutoCloseable {
 
     @Override
     public void showLook(Look look) {
+        Objects.requireNonNull(look, "look");
         // The camera reframes for the new Tray's walls at once, so it is reframed first and handed over with the
         // Look as one (#80): no frame draws the new Tray from a camera framed for the old one.
         camera.setFraming(Framing.of(look.tray().geometry()));
-        scene.setLookAndCamera(look, camera.camera());
+        publish(frame.withLook(look).withCamera(camera.camera()));
         pan();
-        renderer.requestFrame();
     }
 
     @Override
@@ -174,18 +169,16 @@ final class GlTray implements TraySurface, AutoCloseable {
     }
 
     /**
-     * Applies a Quality Preset (ADR-0014): hands the preset to the scene (the render thread resolves every lever and
-     * the 2.07 Mpx render-target cap below High atomically on the next frame) and updates the preset the slow-GPU
-     * watch suggests the one below of. The Settings tab calls this at start-up with the saved preset and whenever the
-     * Player picks another; nothing else does.
+     * Applies a Quality Preset (ADR-0014): derives the next {@link RenderFrame} with the preset (the renderer
+     * resolves every lever and the 2.07 Mpx render-target cap below High atomically on the next frame), which the
+     * slow-GPU watch also reads to suggest the one below. The Settings tab calls this at start-up with the saved
+     * preset and whenever the Player picks another; nothing else does.
      *
      * @param preset the Quality Preset
      */
     @Override
     public void setQualityPreset(QualityPreset preset) {
-        quality = Objects.requireNonNull(preset, "preset");
-        scene.setQualityPreset(preset);
-        renderer.requestFrame();
+        publish(frame.withQualityPreset(Objects.requireNonNull(preset, "preset")));
     }
 
     /**
@@ -232,7 +225,7 @@ final class GlTray implements TraySurface, AutoCloseable {
      * @return the bench's report
      */
     GpuBench.Report gpuBench() {
-        return GpuBench.run(renderer, scene);
+        return GpuBench.run(renderer);
     }
 
     /**
@@ -253,7 +246,7 @@ final class GlTray implements TraySurface, AutoCloseable {
         return camera;
     }
 
-    /** Stops the render thread. */
+    /** Stops the renderer. */
     @Override
     public void close() {
         renderer.close();
@@ -269,16 +262,20 @@ final class GlTray implements TraySurface, AutoCloseable {
         slowGpu.showing(moving < 0 ? null : new ThrowInMotion(chain, moving));
         // The same frame's camera, in one hand-over with the Dice, so the two never reach the render thread a frame
         // apart.
-        scene.setDiceAndCamera(chain.diceAt(seconds, REDUCED_MOTION.getAsBoolean()), camera.camera());
+        publish(frame.withDice(chain.diceAt(seconds, REDUCED_MOTION.getAsBoolean())).withCamera(camera.camera()));
         pan();
-        renderer.requestFrame();
     }
 
     /** Draws the Tray again from where the camera is now, at the next frame. */
     private void showCamera() {
-        scene.setCamera(camera.camera());
+        publish(frame.withCamera(camera.camera()));
         pan();
-        renderer.requestFrame();
+    }
+
+    /** Records {@code next} as the latest frame and hands it to the renderer to draw. */
+    private void publish(RenderFrame next) {
+        frame = next;
+        renderer.render(next);
     }
 
     /** Tells the panning listener how the camera the Tray is drawn from now maps points across the screen. */
