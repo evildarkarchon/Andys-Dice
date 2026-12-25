@@ -42,7 +42,7 @@ final class Shaders {
     /**
      * Reads a shader resource with its includes spliced in.
      *
-     * @param name the resource's name under {@code shaders/}, such as {@code "flat.vert"}
+     * @param name the resource's name under {@code shaders/}, such as {@code "die.vert"}
      * @return the full source
      * @throws IllegalArgumentException if the resource or an included one doesn't exist, or includes form a
      *     cycle
@@ -62,7 +62,7 @@ final class Shaders {
      * @throws IllegalStateException if it doesn't compile; the message holds the name and the driver's log
      */
     static int compile(int type, String source, String name) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         int shader = glCreateShader(type);
         glShaderSource(shader, source);
         glCompileShader(shader);

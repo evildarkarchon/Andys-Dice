@@ -8,13 +8,13 @@ import java.util.Optional;
  * render scale, MSAA samples and shadow quality (the shadow map's size and its filter's tap count, ADR-0010), the
  * engraving's parallax occlusion sample counts (ADR-0008) and the translucent march's samples (ADR-0009). Below High
  * the render target is also capped at about 2.07 million pixels before render scale applies; the render thread applies
- * that cap atomically with the rest of the preset when drawing a {@link DiceScene}.
+ * that cap atomically with the rest of the preset when drawing a {@link RenderFrame} in {@link DiceRenderer}.
  *
  * <p>High is full quality, the numbers the prototypes were judged at. Medium is defined as whatever meets ADR-0014's
  * 0.5 ms budget in {@code --bench} (ticket #61) and Low is for weaker integrated GPUs; the lever values below are
  * tunables (spec §6). Low and High were set before the bench existed; Medium was tuned against it (#61).
  *
- * <p>{@link DiceScene#setQualityPreset} hands a preset to the renderer.
+ * <p>{@link RenderFrame#withQualityPreset} sets a preset on the frame handed to {@link DiceRenderer#render}.
  */
 public enum QualityPreset {
 
@@ -161,7 +161,7 @@ public enum QualityPreset {
     /**
      * Returns the samples a translucent Die's volume march takes through its body.
      *
-     * @return 1 to {@value DiceScene#MAX_VOLUME_STEPS}
+     * @return 1 to {@value RenderFrame#MAX_VOLUME_STEPS}
      */
     int volumeSteps() {
         return volumeSteps;

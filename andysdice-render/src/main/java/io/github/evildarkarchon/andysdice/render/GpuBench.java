@@ -17,7 +17,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -435,100 +434,6 @@ public final class GpuBench {
         } catch (ExecutionException | TimeoutException ignored) {
             // Don't mask an active bench failure if the render thread has already died or stalled.
         }
-    }
-
-    /**
-     * Runs the whole GPU bench on a running render thread drawing {@code scene}: the search at Medium over every
-     * candidate, the dearest {@value #FINALISTS} again, then the dearest of those at every preset. It sizes the render target to {@value #WIDTH_PX} ×
-     * {@value #HEIGHT_PX}, sets the scene's Dice, Dice Set, Tray, Light Rig, camera and preset as it goes, and takes
-     * over the render thread's GPU-time listener (left unset when it returns). Blocks the caller, which must not be
-     * the render thread (nor, in the app, the JavaFX thread, which presents the frames).
-     *
-     * @param renderer the running render thread
-     * @param scene the scene it draws
-     * @return what the bench found
-     * @throws IllegalStateException if a frame's time didn't come back in time
-     */
-    public static Report run(RenderThread renderer, DiceScene scene) {
-        return run(renderer, scene, scenes(), RAMP_FRAMES, WARM_UP_FRAMES, SEARCH_FRAMES, MEASURE_FRAMES);
-    }
-
-    /**
-     * {@link #run(RenderThread, DiceScene)} over given candidates and frame counts, for tests (CI's software
-     * rasteriser takes a good fraction of a second per 1080p frame).
-     *
-     * @param renderer the running render thread
-     * @param scene the scene it draws
-     * @param candidates the scenes to search
-     * @param rampFrames frames drawn uncounted before the search, while the GPU comes up to its working clocks
-     * @param warmUpFrames frames drawn uncounted after each change of scene or preset
-     * @param searchFrames frames counted per candidate
-     * @param measureFrames frames counted for each finalist at Medium and for the dearest at the other presets
-     * @return what the bench found
-     */
-    static Report run(RenderThread renderer, DiceScene scene, List<Scene> candidates, int rampFrames,
-            int warmUpFrames, int searchFrames, int measureFrames) {
-        renderer.resize(WIDTH_PX, HEIGHT_PX);
-        scene.setDice(dice());
-        // Thrown away: an idle GPU takes a moment to clock up, and the first candidate measured would otherwise look
-        // dearer than it is (the bench once picked a whole-Tray shot at 0.66 ms that re-measured at 0.38).
-        measure(renderer, scene, candidates.getFirst(), BUDGETED_PRESET, 0, rampFrames);
-        List<GpuTime> search = new ArrayList<>();
-        for (Scene candidate : candidates) {
-            search.add(measure(renderer, scene, candidate, BUDGETED_PRESET, warmUpFrames, searchFrames));
-        }
-        // The search's short medians are a few hundredths apart at the top, about the run-to-run noise, so the
-        // dearest few are measured again over many more frames and the dearest of those is the scene.
-        GpuTime dearest = null;
-        for (GpuTime finalist : search.stream().sorted(Comparator.comparingDouble(GpuTime::millis).reversed())
-                .limit(FINALISTS).toList()) {
-            GpuTime again = measure(renderer, scene, finalist.scene(), BUDGETED_PRESET, warmUpFrames, measureFrames);
-            if (dearest == null || again.millis() > dearest.millis()) {
-                dearest = again;
-            }
-        }
-        Map<QualityPreset, GpuTime> byPreset = new EnumMap<>(QualityPreset.class);
-        byPreset.put(BUDGETED_PRESET, dearest);
-        for (QualityPreset preset : QualityPreset.values()) {
-            if (preset != BUDGETED_PRESET) {
-                byPreset.put(preset, measure(renderer, scene, dearest.scene(), preset, warmUpFrames, measureFrames));
-            }
-        }
-        return new Report(search, byPreset);
-    }
-
-    /** Draws one scene at one preset and times it: {@code warmUp} frames uncounted, then {@code frames} counted. */
-    private static GpuTime measure(RenderThread renderer, DiceScene scene, Scene candidate, QualityPreset preset,
-            int warmUp, int frames) {
-        scene.setLookAndCamera(candidate.look(), candidate.camera());
-        scene.setQualityPreset(preset);
-        // Set before the first frame of the scene is drawn; the warm-up's times are dropped below, which also drops
-        // any late result of a frame drawn before the change.
-        List<Double> times = new CopyOnWriteArrayList<>();
-        renderer.setOnGpuTime(times::add);
-        try {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FRAME_TIMEOUT_SECONDS);
-            int wanted = warmUp + frames;
-            while (times.size() < wanted) {
-                if (System.nanoTime() > deadline) {
-                    throw new IllegalStateException("the GPU bench timed " + times.size() + " of " + wanted
-                            + " frames of " + candidate.describe() + " in " + FRAME_TIMEOUT_SECONDS + " s");
-                }
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new IllegalStateException("the GPU bench was interrupted");
-                }
-                // Asked for over and over, so the render thread draws back to back. Requests coalesce into one
-                // pending frame and one pending wake-up, so none pile up; Thread.sleep would be no help, as on
-                // Windows it may sleep a whole 15.6 ms timer tick.
-                renderer.requestFrame();
-                Thread.onSpinWait();
-            }
-        } finally {
-            renderer.setOnGpuTime(null);
-        }
-        // A snapshot: the render thread may still be adding a result it began handing over before the listener was
-        // unset.
-        return GpuTime.of(candidate, preset, List.copyOf(times).subList(warmUp, warmUp + frames));
     }
 
     /**

@@ -39,7 +39,7 @@ final class GpuTimer {
 
     /** Makes the ring's queries. */
     GpuTimer() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         glGenQueries(queries);
     }
 
@@ -86,7 +86,7 @@ final class GpuTimer {
 
     /** Deletes the queries. */
     void delete() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         glDeleteQueries(queries);
     }
 }

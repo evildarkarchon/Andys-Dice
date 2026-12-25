@@ -115,7 +115,7 @@ final class TrayRenderer {
      * @param rawShadowUnit the unit it binds the raw shadow map to
      */
     void init(int shadowUnit, int rawShadowUnit) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         program = Shaders.program("tray.vert", "tray.frag");
         viewProjectionUniform = glGetUniformLocation(program, "uViewProjection");
         eyeUniform = glGetUniformLocation(program, "uEye");
@@ -139,7 +139,7 @@ final class TrayRenderer {
      * @param next the Tray whose walls to draw
      */
     void drawCasters(Tray next) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (!next.equals(tray)) {
             rebuild(next);
         }
@@ -160,7 +160,7 @@ final class TrayRenderer {
      */
     void draw(Tray next, float[] viewProjection, Vector3dc eye, LightRig rig, LightView lightView,
             List<Die> dice, int shadowTaps) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (!next.equals(tray)) {
             rebuild(next);
         }
@@ -259,7 +259,7 @@ final class TrayRenderer {
 
     /** Deletes every GL object. */
     void dispose() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         deleteParts();
         textures.values().forEach(t -> glDeleteTextures(t));
         textures.clear();
