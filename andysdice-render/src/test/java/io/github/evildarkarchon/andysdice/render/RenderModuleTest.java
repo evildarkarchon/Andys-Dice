@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.DoubleConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,27 @@ import org.junit.jupiter.api.Test;
 class RenderModuleTest {
 
     private static final Module MODULE = RenderModuleTest.class.getModule();
+
+    private static final FrameTransport NOOP_TRANSPORT = new FrameTransport() {
+        @Override
+        public void open(Runnable wakeUp) {}
+
+        @Override
+        public boolean canSubmit() {
+            return true;
+        }
+
+        @Override
+        public void submit(int width, int height) {}
+
+        @Override
+        public boolean pump() {
+            return false;
+        }
+
+        @Override
+        public void close() {}
+    };
 
     @Test
     void testsRunInsideTheNamedRenderModule() {
@@ -98,7 +120,41 @@ class RenderModuleTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(start.getParameterTypes()).containsExactly(FrameView.class, RenderFrame.class);
+        Method render = publicMethods.stream()
+                .filter(method -> method.getName().equals("render"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(render.getParameterTypes()).containsExactly(RenderFrame.class);
+        Method setOnGpuTime = publicMethods.stream()
+                .filter(method -> method.getName().equals("setOnGpuTime"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(setOnGpuTime.getParameterTypes()).containsExactly(DoubleConsumer.class);
         assertThat(DiceRenderer.class.getConstructors()).isEmpty();
+    }
+
+    @Test
+    void startRejectsNullArgumentsWithoutClaimingTheSingleContextGuard() {
+        assertThatThrownBy(() -> DiceRenderer.start((FrameView) null, RenderFrame.EMPTY))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> DiceRenderer.start((FrameView) null, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> DiceRenderer.start((FrameTransport) null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> DiceRenderer.start((FrameTransport) null, RenderFrame.EMPTY))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> DiceRenderer.start(NOOP_TRANSPORT, null))
+                .isInstanceOf(NullPointerException.class);
+        // Repeating still throws NullPointerException rather than IllegalStateException from a claimed guard.
+        assertThatThrownBy(() -> DiceRenderer.start((FrameView) null, RenderFrame.EMPTY))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void checkRenderThreadRejectsNonRenderThread() {
+        assertThatThrownBy(DiceRenderer::checkRenderThread)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(Thread.currentThread().getName());
     }
 
     @Test

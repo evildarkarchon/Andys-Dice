@@ -1,6 +1,7 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -10,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleConsumer;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,15 @@ class GpuBenchSceneTest {
         if (renderer != null) {
             renderer.close();
         }
+    }
+
+    @AfterEach
+    void drainRendererBetweenTests() throws Exception {
+        Thread.interrupted();
+        renderer.submit(() -> {
+            renderer.drainAndRestoreGpuTimeListener(null);
+            return null;
+        }).get(20, TimeUnit.SECONDS);
     }
 
     @Test
@@ -71,6 +82,13 @@ class GpuBenchSceneTest {
             });
             assertThat(report.byPreset()).allSatisfy((preset, time) -> assertThat(time.preset()).isEqualTo(preset));
 
+            // Let the render loop finish any queued iteration and GPU work before sending any post-bench frame so
+            // any leaked bench draw or timer query would fire into priorListener here.
+            renderer.submit(() -> null).get(20, TimeUnit.SECONDS);
+            renderer.submit(() -> {
+                renderer.finishGpuTimes();
+                return null;
+            }).get(20, TimeUnit.SECONDS);
             assertThat(leakedDuringBench)
                     .as("bench frames must not leak into a previously registered GPU-time listener")
                     .isEmpty();
@@ -85,6 +103,56 @@ class GpuBenchSceneTest {
                     .as("the exact prior listener reference was restored")
                     .isSameAs(priorListener);
         } finally {
+            renderer.setOnGpuTime(null);
+        }
+    }
+
+    @Test
+    void interruptedBenchStillDrainsPendingFrameAndRestoresPriorListenerWithoutLeak() throws Exception {
+        List<GpuBench.Scene> candidates = List.of(GpuBench.scenes().getFirst());
+        List<Double> leaked = new CopyOnWriteArrayList<>();
+        AtomicBoolean acceptPostBench = new AtomicBoolean();
+        CompletableFuture<Double> postBenchTime = new CompletableFuture<>();
+        DoubleConsumer priorListener = ms -> {
+            if (acceptPostBench.get()) {
+                postBenchTime.complete(ms);
+            } else {
+                leaked.add(ms);
+            }
+        };
+        renderer.setOnGpuTime(priorListener);
+        try {
+            // Pre-interrupt so measure() exits immediately while resize()/render() have already left frameRequested
+            // set on the render thread.
+            Thread.currentThread().interrupt();
+            assertThatThrownBy(() -> GpuBench.run(renderer, candidates, 0, 0, 1, 1))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("interrupted");
+            assertThat(Thread.interrupted())
+                    .as("interrupt status is preserved across GpuBench.run cleanup")
+                    .isTrue();
+
+            // Give the render loop a full cycle and flush GPU queries: no pending bench frame may time into
+            // priorListener.
+            renderer.submit(() -> null).get(20, TimeUnit.SECONDS);
+            renderer.submit(() -> {
+                renderer.finishGpuTimes();
+                return null;
+            }).get(20, TimeUnit.SECONDS);
+            assertThat(leaked)
+                    .as("pending bench frame must not leak into restored GPU-time listener after interruption")
+                    .isEmpty();
+            assertThat(renderer.swapGpuTimeListener(priorListener))
+                    .as("the exact prior listener reference was restored")
+                    .isSameAs(priorListener);
+
+            acceptPostBench.set(true);
+            renderer.render(RenderFrame.EMPTY);
+            assertThat(postBenchTime.get(20, TimeUnit.SECONDS))
+                    .as("restored prior listener still receives timings for frames drawn after the aborted bench")
+                    .isPositive();
+        } finally {
+            Thread.interrupted();
             renderer.setOnGpuTime(null);
         }
     }

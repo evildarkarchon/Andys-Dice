@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -84,6 +85,9 @@ public final class GpuBench {
     private static final double ASPECT = (double) WIDTH_PX / HEIGHT_PX;
     // How long any one frame's GPU time may take to come back before the bench gives up.
     private static final long FRAME_TIMEOUT_SECONDS = 30;
+    // Bounded wait slice while awaiting timed frames so render-thread death is noticed promptly without attaching a
+    // permanent completion stage to DiceRenderer.stopped().
+    private static final long STOP_CHECK_MILLIS = 50;
 
     /** Which of the camera's two framings a scene is seen in (#46). */
     public enum Shot {
@@ -364,10 +368,7 @@ public final class GpuBench {
             return new Report(search, byPreset);
         } finally {
             renderer.setOnGpuTime(null);
-            if (previous != null) {
-                drainGpuTimes(renderer);
-            }
-            renderer.swapGpuTimeListener(previous);
+            drainAndRestoreGpuTimeListener(renderer, previous);
         }
     }
 
@@ -387,8 +388,6 @@ public final class GpuBench {
         List<Double> collected = new ArrayList<>(wanted);
         AtomicInteger seen = new AtomicInteger();
         CompletableFuture<List<Double>> done = new CompletableFuture<>();
-        renderer.stopped().whenComplete((ignored, error) -> done.completeExceptionally(
-                error != null ? error : new IllegalStateException("the render thread stopped")));
         DoubleConsumer prior = renderer.swapGpuTimeListener(ms -> {
             if (done.isDone()) {
                 return;
@@ -401,10 +400,37 @@ public final class GpuBench {
         try {
             renderer.render(frame);
             try (AutoCloseable _ = renderer.continuousFrames()) {
-                return GpuTime.of(candidate, preset, done.get(FRAME_TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            } catch (TimeoutException e) {
+                return GpuTime.of(candidate, preset, awaitFrames(renderer, done, candidate, seen, wanted));
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("stopping continuous frames failed", e);
+            }
+        } finally {
+            renderer.swapGpuTimeListener(prior);
+        }
+    }
+
+    /** Waits for {@code done} in bounded slices so renderer death wakes promptly without retaining a stopped() hook. */
+    private static List<Double> awaitFrames(DiceRenderer renderer, CompletableFuture<List<Double>> done,
+            Scene candidate, AtomicInteger seen, int wanted) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FRAME_TIMEOUT_SECONDS);
+        while (true) {
+            if (!done.isDone() && renderer.isStopped()) {
+                throw rendererStopped(renderer);
+            }
+            long remainingNanos = deadline - System.nanoTime();
+            if (remainingNanos <= 0) {
                 throw new IllegalStateException("the GPU bench timed " + seen.get() + " of " + wanted
-                        + " frames of " + candidate.describe() + " in " + FRAME_TIMEOUT_SECONDS + " s", e);
+                        + " frames of " + candidate.describe() + " in " + FRAME_TIMEOUT_SECONDS + " s");
+            }
+            long waitNanos = Math.min(remainingNanos, TimeUnit.MILLISECONDS.toNanos(STOP_CHECK_MILLIS));
+            try {
+                return done.get(waitNanos, TimeUnit.NANOSECONDS);
+            } catch (TimeoutException ignored) {
+                if (renderer.isStopped()) {
+                    throw rendererStopped(renderer);
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("the GPU bench was interrupted", e);
@@ -414,25 +440,59 @@ public final class GpuBench {
                     case Error cause -> throw cause;
                     default -> throw new IllegalStateException("the GPU bench failed", e.getCause());
                 }
-            } catch (Exception e) {
-                throw new IllegalStateException("stopping continuous frames failed", e);
             }
-        } finally {
-            renderer.swapGpuTimeListener(prior);
         }
     }
 
-    /** Drops any in-flight bench timer queries on the render thread before restoring an earlier listener. */
-    private static void drainGpuTimes(DiceRenderer renderer) {
+    /** Extracts the exact failure cause from an already-completed {@link DiceRenderer#stopped()} stage. */
+    private static RuntimeException rendererStopped(DiceRenderer renderer) {
         try {
-            renderer.submit(() -> {
-                renderer.finishGpuTimes();
-                return null;
-            }).get(FRAME_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException ignored) {
-            // Don't mask an active bench failure if the render thread has already died or stalled.
+            renderer.stopped().toCompletableFuture().getNow(null);
+            return new IllegalStateException("the render thread stopped");
+        } catch (CompletionException e) {
+            switch (e.getCause()) {
+                case RuntimeException cause -> throw cause;
+                case Error cause -> throw cause;
+                default -> {
+                    return new IllegalStateException("the render thread stopped", e.getCause());
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears any pending bench frame request, finishes and drops in-flight bench timer queries on the render thread,
+     * and restores {@code previous} inside that same render-thread barrier so no bench timing can leak to it.
+     */
+    private static void drainAndRestoreGpuTimeListener(DiceRenderer renderer, DoubleConsumer previous) {
+        CompletableFuture<Void> barrier = renderer.submit(() -> {
+            renderer.drainAndRestoreGpuTimeListener(previous);
+            return null;
+        });
+        boolean interrupted = Thread.interrupted();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FRAME_TIMEOUT_SECONDS);
+            while (true) {
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    renderer.swapGpuTimeListener(previous);
+                    return;
+                }
+                try {
+                    barrier.get(remainingNanos, TimeUnit.NANOSECONDS);
+                    return;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException | TimeoutException ignored) {
+                    // Don't mask an active bench failure if the render thread has already died or stalled.
+                    renderer.swapGpuTimeListener(previous);
+                    return;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

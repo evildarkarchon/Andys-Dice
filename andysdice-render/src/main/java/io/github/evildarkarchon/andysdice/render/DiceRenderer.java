@@ -46,7 +46,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.DoubleConsumer;
 import org.joml.Matrix4d;
@@ -76,7 +75,6 @@ public final class DiceRenderer implements AutoCloseable {
     // While idle the thread still wakes this often, to keep the context's hidden window answering the system.
     private static final long IDLE_POLL_MILLIS = 50;
     private static final long IN_FLIGHT_POLL_MILLIS = 1;
-    private static final long NO_SIZE = -1;
     private static final Runnable WAKE = () -> {};
 
     // The texture units the engraving's atlas, the swirl volume and the opaque pass's copy are bound to. Each
@@ -101,8 +99,8 @@ public final class DiceRenderer implements AutoCloseable {
     private final LinkedBlockingQueue<Runnable> messages = new LinkedBlockingQueue<>();
     private final AtomicBoolean wakePending = new AtomicBoolean();
     private final AtomicBoolean frameRequested = new AtomicBoolean();
-    // The latest size asked for, width in the high half and height in the low; NO_SIZE once applied.
-    private final AtomicLong requestedSize = new AtomicLong(NO_SIZE);
+    // The latest physical size resize() asked for, or null once applied.
+    private final AtomicReference<QualityPreset.TargetSize> requestedSize = new AtomicReference<>();
     private final AtomicInteger continuousCount = new AtomicInteger();
     // Told each measured frame's GPU time; null measures nothing.
     private final AtomicReference<DoubleConsumer> gpuTimeListener = new AtomicReference<>();
@@ -169,6 +167,9 @@ public final class DiceRenderer implements AutoCloseable {
      * before claiming the one-per-JVM guard, creates the OpenGL 3.3 core context and {@code "andysdice-render"}
      * daemon thread, builds shaders, meshes and numeral atlases, and wires {@code view}'s physical-pixel size
      * listener once startup has succeeded.
+     *
+     * <p>Must be called on the JavaFX Application Thread because it binds {@link FrameView#setOnTargetSizeChanged} on
+     * {@code view}, which is a JavaFX node.
      *
      * @param view the JavaFX view receiving rendered frames and reporting physical pixel size
      * @param initial the first frame to draw once {@code view} reports a size
@@ -326,7 +327,7 @@ public final class DiceRenderer implements AutoCloseable {
         if (!running) {
             return;
         }
-        requestedSize.set(((long) Math.max(1, width) << 32) | Math.max(1, height));
+        requestedSize.set(new QualityPreset.TargetSize(Math.max(1, width), Math.max(1, height)));
         frameRequested.set(true);
         wakeUp();
     }
@@ -375,6 +376,15 @@ public final class DiceRenderer implements AutoCloseable {
     }
 
     /**
+     * Tells whether the render thread has ended, without attaching a dependent stage to {@link #stopped()}.
+     *
+     * @return {@code true} once {@link #stopped()} has completed
+     */
+    boolean isStopped() {
+        return stopped.isDone();
+    }
+
+    /**
      * Atomically replaces the GPU-time listener and returns the previous one so {@link GpuBench} can restore an
      * earlier listener cleanly in {@code finally}.
      *
@@ -383,6 +393,22 @@ public final class DiceRenderer implements AutoCloseable {
      */
     DoubleConsumer swapGpuTimeListener(DoubleConsumer listener) {
         return gpuTimeListener.getAndSet(listener);
+    }
+
+    /**
+     * Clears any pending frame request, waits for in-flight GPU work to finish, drops all outstanding GPU timer
+     * results, and restores {@code previous} atomically on the render thread so no in-flight bench frame can leak a
+     * timing to it. Render thread only; for {@link GpuBench}.
+     *
+     * @param previous the listener to restore, or {@code null} to stop measuring
+     */
+    void drainAndRestoreGpuTimeListener(DoubleConsumer previous) {
+        checkRenderThread();
+        gpuTimeListener.set(null);
+        frameRequested.set(false);
+        glFinish();
+        gpuTimer.poll(null);
+        gpuTimeListener.set(previous);
     }
 
     /**
@@ -462,10 +488,15 @@ public final class DiceRenderer implements AutoCloseable {
             initAssets();
         } catch (Throwable t) {
             running = false;
-            failPendingMessages();
-            release();
-            ready.completeExceptionally(t);
-            stopped.completeExceptionally(t);
+            try {
+                failPendingMessages();
+                release();
+            } catch (Throwable cleanupError) {
+                t.addSuppressed(cleanupError);
+            } finally {
+                ready.completeExceptionally(t);
+                stopped.completeExceptionally(t);
+            }
             return;
         }
         ready.complete(context.driver());
@@ -479,10 +510,21 @@ public final class DiceRenderer implements AutoCloseable {
         } finally {
             running = false;
             failPendingMessages();
+            Throwable releaseError = null;
             try {
                 release();
+            } catch (Throwable cleanupError) {
+                if (death != null) {
+                    death.addSuppressed(cleanupError);
+                } else {
+                    death = cleanupError;
+                    releaseError = cleanupError;
+                }
             } finally {
                 ended(death);
+            }
+            if (releaseError != null) {
+                rethrow(releaseError);
             }
         }
     }
@@ -631,11 +673,10 @@ public final class DiceRenderer implements AutoCloseable {
     }
 
     private void recordRequestedSize() {
-        long size = requestedSize.getAndSet(NO_SIZE);
-        if (size == NO_SIZE) {
-            return;
+        QualityPreset.TargetSize size = requestedSize.getAndSet(null);
+        if (size != null) {
+            viewSize = size;
         }
-        viewSize = new QualityPreset.TargetSize((int) (size >>> 32), (int) size);
     }
 
     private void drawFrame() {
@@ -754,62 +795,92 @@ public final class DiceRenderer implements AutoCloseable {
 
     /** Releases whatever startup got as far as making, in reverse order. */
     private void release() {
-        try {
-            try {
-                disposeAssets();
-            } finally {
-                if (transportOpen) {
-                    transportOpen = false;
-                    transport.close();
-                }
-            }
-        } finally {
-            try {
-                if (gpuTimer != null) {
-                    gpuTimer.delete();
-                    gpuTimer = null;
-                }
-            } finally {
-                try {
-                    if (surface != null) {
-                        surface.delete();
-                        surface = null;
-                    }
-                } finally {
-                    if (context != null) {
-                        context.close();
-                        context = null;
-                    }
-                }
-            }
+        Throwable failure = null;
+        failure = runReleaseStep(failure, this::disposeAssets);
+        if (transportOpen) {
+            transportOpen = false;
+            failure = runReleaseStep(failure, transport::close);
+        }
+        if (gpuTimer != null) {
+            GpuTimer timer = gpuTimer;
+            gpuTimer = null;
+            failure = runReleaseStep(failure, timer::delete);
+        }
+        if (surface != null) {
+            RenderSurface ownedSurface = surface;
+            surface = null;
+            failure = runReleaseStep(failure, ownedSurface::delete);
+        }
+        if (context != null) {
+            GlContext ownedContext = context;
+            context = null;
+            failure = runReleaseStep(failure, ownedContext::close);
+        }
+        if (failure != null) {
+            rethrow(failure);
         }
     }
 
     private void disposeAssets() {
-        atlases.values().forEach(GlAtlas::delete);
+        Throwable failure = null;
+        for (GlAtlas atlas : atlases.values()) {
+            failure = runReleaseStep(failure, atlas::delete);
+        }
         atlases.clear();
-        meshes.values().forEach(GlMesh::delete);
+        for (GlMesh mesh : meshes.values()) {
+            failure = runReleaseStep(failure, mesh::delete);
+        }
         meshes.clear();
         faceTables.clear();
         if (shadowMap != null) {
-            shadowMap.delete();
+            ShadowMap owned = shadowMap;
             shadowMap = null;
+            failure = runReleaseStep(failure, owned::delete);
         }
         if (swirls != null) {
-            swirls.delete();
+            SwirlVolumes owned = swirls;
             swirls = null;
+            failure = runReleaseStep(failure, owned::delete);
         }
         if (opaquePass != null) {
-            opaquePass.delete();
+            OpaquePassCopy owned = opaquePass;
             opaquePass = null;
+            failure = runReleaseStep(failure, owned::delete);
         }
         if (program != 0) {
-            glDeleteProgram(program);
+            int owned = program;
             program = 0;
+            failure = runReleaseStep(failure, () -> glDeleteProgram(owned));
         }
         if (trayRendererReady) {
             trayRendererReady = false;
-            trayRenderer.dispose();
+            TrayRenderer owned = trayRenderer;
+            trayRenderer = null;
+            failure = runReleaseStep(failure, owned::dispose);
+        }
+        if (failure != null) {
+            rethrow(failure);
+        }
+    }
+
+    private static Throwable runReleaseStep(Throwable primary, Runnable step) {
+        try {
+            step.run();
+            return primary;
+        } catch (Throwable t) {
+            if (primary == null) {
+                return t;
+            }
+            primary.addSuppressed(t);
+            return primary;
+        }
+    }
+
+    private static void rethrow(Throwable failure) {
+        switch (failure) {
+            case RuntimeException runtime -> throw runtime;
+            case Error error -> throw error;
+            default -> throw new IllegalStateException("releasing GL resources failed", failure);
         }
     }
 }

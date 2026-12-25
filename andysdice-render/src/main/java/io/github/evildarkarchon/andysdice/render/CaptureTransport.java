@@ -38,17 +38,7 @@ final class CaptureTransport implements FrameTransport {
      * @return the still, or the exception the capture failed with
      */
     CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame) {
-        Objects.requireNonNull(renderer, "renderer");
-        Objects.requireNonNull(frame, "frame");
-        return renderer.submit(() -> {
-            if (pending != null) {
-                throw new IllegalStateException("a still is already being taken");
-            }
-            CompletableFuture<Still> still = new CompletableFuture<>();
-            pending = still;
-            renderer.render(frame);
-            return still;
-        }).thenCompose(still -> still);
+        return take(renderer, frame, null);
     }
 
     /**
@@ -62,6 +52,10 @@ final class CaptureTransport implements FrameTransport {
      * @return the still, or the exception the capture failed with
      */
     CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame, int width, int height) {
+        return take(renderer, frame, () -> renderer.resize(width, height));
+    }
+
+    private CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame, Runnable beforeRender) {
         Objects.requireNonNull(renderer, "renderer");
         Objects.requireNonNull(frame, "frame");
         return renderer.submit(() -> {
@@ -70,7 +64,9 @@ final class CaptureTransport implements FrameTransport {
             }
             CompletableFuture<Still> still = new CompletableFuture<>();
             pending = still;
-            renderer.resize(width, height);
+            if (beforeRender != null) {
+                beforeRender.run();
+            }
             renderer.render(frame);
             return still;
         }).thenCompose(still -> still);
