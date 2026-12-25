@@ -286,7 +286,7 @@ final class RollSession implements AutoCloseable {
                 Runnable quitAction = onQuit;
                 boolean quitImmediately = unattended;
                 failures.attach(failure -> {
-                    FailureScreen.show(ui, failure, quitAction);
+                    FailurePanel.show(ui, failure, quitAction);
                     controller.abandon();
                     if (quitImmediately) {
                         quitAction.run();

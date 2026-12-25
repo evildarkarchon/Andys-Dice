@@ -116,7 +116,7 @@ public final class AndysDice extends Application {
             LOG.log(Level.ERROR, "Start-up failed: " + e.getMessage(), e);
             // Set before the window opens: closing it is as much a way out as Quit, and exits non-zero too.
             exitStatus = STARTUP_FAILED;
-            FailureScreen.startup(stage, Failure.startup(e, guard.logFile()), () -> quit(STARTUP_FAILED));
+            FailurePanel.startup(stage, Failure.startup(e, guard.logFile()), () -> quit(STARTUP_FAILED));
             if (unattended) {
                 // The smoke test and the bench never wait on a person.
                 quit(STARTUP_FAILED);
