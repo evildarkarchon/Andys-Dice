@@ -37,7 +37,7 @@ class QualityPresetTest {
         assertThat(high.parallaxMinSamples()).isEqualTo(12);
         assertThat(high.parallaxMaxSamples()).isEqualTo(48);
         assertThat(high.parallaxShadowSamples()).isEqualTo(12);
-        assertThat(high.volumeSteps()).isEqualTo(8).isEqualTo(DiceScene.DEFAULT_VOLUME_STEPS);
+        assertThat(high.volumeSteps()).isEqualTo(8).isEqualTo(RenderFrame.DEFAULT_VOLUME_STEPS);
         // The tray prototype's shadow: a 2048 px map filtered with 16 taps; and its 4x MSAA.
         assertThat(high.shadowMapPx()).isEqualTo(2048);
         assertThat(high.shadowTaps()).isEqualTo(16);
@@ -82,7 +82,7 @@ class QualityPresetTest {
         assertThat(preset.parallaxMinSamples()).isPositive().isLessThanOrEqualTo(preset.parallaxMaxSamples());
         assertThat(preset.parallaxMaxSamples()).isLessThanOrEqualTo(64);
         assertThat(preset.parallaxShadowSamples()).isPositive();
-        assertThat(preset.volumeSteps()).isBetween(1, DiceScene.MAX_VOLUME_STEPS);
+        assertThat(preset.volumeSteps()).isBetween(1, RenderFrame.MAX_VOLUME_STEPS);
     }
 
     @Test

@@ -77,7 +77,7 @@ class GalleryTest {
             BufferedImage image = ImageIO.read(file.toFile());
             assertThat(image.getWidth()).isEqualTo(Gallery.SIZE_PX);
             assertThat(image.getHeight()).isEqualTo(Gallery.SIZE_PX);
-            assertThat(image.getRGB(0, 0)).as("%s corner", file).isEqualTo(DiceScene.BACKGROUND_ARGB);
+            assertThat(image.getRGB(0, 0)).as("%s corner", file).isEqualTo(RenderFrame.BACKGROUND_ARGB);
             assertThat(coveredFraction(image)).as("%s shows a Die filling the frame", file)
                     .isBetween(0.15, 0.9);
         }
@@ -129,7 +129,7 @@ class GalleryTest {
         int covered = 0;
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
-                if (image.getRGB(x, y) != DiceScene.BACKGROUND_ARGB) {
+                if (image.getRGB(x, y) != RenderFrame.BACKGROUND_ARGB) {
                     covered++;
                 }
             }
