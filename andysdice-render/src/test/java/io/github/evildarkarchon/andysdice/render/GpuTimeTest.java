@@ -33,7 +33,7 @@ class GpuTimeTest {
         capture = new CaptureTransport();
         scene = new DiceScene();
         scene.setTray(BuiltInTrays.defaultTray());
-        scene.setDice(List.of(new DiceScene.Die(DieKind.D20, new Vector3d(0, 11, 0), new Quaterniond())));
+        scene.setDice(List.of(new Die(DieKind.D20, new Vector3d(0, 11, 0), new Quaterniond())));
         renderer = RenderThread.start(capture, scene);
         renderer.resize(SIZE, SIZE);
         // The frame the resize asked for, drawn before any test listens, so each test counts its own frames only.

@@ -64,7 +64,7 @@ public final class Pickup {
      * @param reducedMotion whether reduced motion is on
      * @return the Die to draw, with its glow
      */
-    public static DiceScene.Die at(DiceScene.Die lying, DiceScene.Die release, double time, boolean reducedMotion) {
+    public static Die at(Die lying, Die release, double time, boolean reducedMotion) {
         Objects.requireNonNull(lying, "lying");
         Objects.requireNonNull(release, "release");
         if (time < 0) {
@@ -85,8 +85,8 @@ public final class Pickup {
     }
 
     /** The same Die at the same pose with another glow. */
-    private static DiceScene.Die glowing(DiceScene.Die die, double glow) {
-        return new DiceScene.Die(die.kind(), die.position(), die.orientation(), glow);
+    private static Die glowing(Die die, double glow) {
+        return new Die(die.kind(), die.position(), die.orientation(), glow);
     }
 
     /**
@@ -95,7 +95,7 @@ public final class Pickup {
      *
      * @param u how far through the lift, 0 to 1
      */
-    private static DiceScene.Die arc(DiceScene.Die from, DiceScene.Die to, double u, double glow) {
+    private static Die arc(Die from, Die to, double u, double glow) {
         double e = u * u * (3 - 2 * u);
         Vector3d position = new Vector3d(from.position()).lerp(to.position(), e);
         position.y += Math.sin(Math.PI * Math.min(1, u * RISE_RATE)) * ARC_HEIGHT_MM;
@@ -105,6 +105,6 @@ public final class Pickup {
             target = new Quaterniond(target).mul(-1);
         }
         Quaterniond orientation = new Quaterniond(from.orientation()).slerp(target, e);
-        return new DiceScene.Die(from.kind(), position, orientation, glow);
+        return new Die(from.kind(), position, orientation, glow);
     }
 }

@@ -1,6 +1,6 @@
 package io.github.evildarkarchon.andysdice.render.camera;
 
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Die;
 import java.util.List;
 import java.util.Objects;
 
@@ -41,7 +41,7 @@ public record CameraScript(List<Cue> cues, List<Double> throwStarts) {
          *
          * @param dice the Dice as they lie, in the renderer's mm
          */
-        record Resting(List<DiceScene.Die> dice) implements Shot {
+        record Resting(List<Die> dice) implements Shot {
 
             /** Copies the Dice, so the shot can't change after it is made. */
             public Resting {

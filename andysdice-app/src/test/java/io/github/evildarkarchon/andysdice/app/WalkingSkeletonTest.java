@@ -10,7 +10,7 @@ import io.github.evildarkarchon.andysdice.core.planner.ThrowKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.physics.PhysicsWorker;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Die;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import io.github.evildarkarchon.andysdice.render.camera.TrayCamera;
 import java.nio.file.Path;
@@ -98,7 +98,7 @@ class WalkingSkeletonTest {
             // Play it back a 60 Hz frame at a time, noting the strip and the Dice drawn at each playback time.
             List<Double> times = new ArrayList<>();
             List<String> strips = new ArrayList<>();
-            List<List<DiceScene.Die>> drawn = new ArrayList<>();
+            List<List<Die>> drawn = new ArrayList<>();
             HeadlessUiTest.onFx(() -> {
                 while (!(session.controller().state().status() instanceof RollStatus.Rested) && clock.time() < 30) {
                     clock.advance(FRAME);
@@ -141,7 +141,7 @@ class WalkingSkeletonTest {
             }
 
             // At rest each d6 shows its last Face Value, from real Jolt's landing turned by its Numbering Rotation.
-            List<DiceScene.Die> atRest = drawn.getLast();
+            List<Die> atRest = drawn.getLast();
             int[] values = {3, 4, 5, 6};
             for (int die = 0; die < values.length; die++) {
                 UpFace up = UpFace.read(DieKind.D6, atRest.get(die).orientation());

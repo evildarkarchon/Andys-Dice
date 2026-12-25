@@ -79,8 +79,8 @@ class TranslucentTraySceneTest {
         return capture.take(renderer, () -> {
             scene.setTray(tray);
             scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 45, -45), new Vector3d(0, 10, 0), 32));
-            scene.setDice(List.of(new DiceScene.Die(DieKind.D20, new Vector3d(0, 11, 0),
+            scene.setCamera(new Camera(new Vector3d(0, 45, -45), new Vector3d(0, 10, 0), 32));
+            scene.setDice(List.of(new Die(DieKind.D20, new Vector3d(0, 11, 0),
                     new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
         }).get(30, TimeUnit.SECONDS);
     }

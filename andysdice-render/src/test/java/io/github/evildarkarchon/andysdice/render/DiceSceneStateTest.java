@@ -24,9 +24,9 @@ class DiceSceneStateTest {
     private static final DiceSet SMOKE = DiceSetCatalogue.builtIn().find("11-smoke").orElseThrow();
     private static final Tray FELT = BuiltInTrays.find("01-green-felt").orElseThrow();
     private static final Tray WALNUT = BuiltInTrays.find("03-walnut-board").orElseThrow();
-    private static final DiceScene.Camera ABOVE = new DiceScene.Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32);
-    private static final List<DiceScene.Die> ONE_D20 =
-            List.of(new DiceScene.Die(DieKind.D20, new Vector3d(), new Quaterniond()));
+    private static final Camera ABOVE = new Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32);
+    private static final List<Die> ONE_D20 =
+            List.of(new Die(DieKind.D20, new Vector3d(), new Quaterniond()));
 
     private final DiceScene scene = new DiceScene();
 
@@ -92,7 +92,7 @@ class DiceSceneStateTest {
     void theDiceAndTheCameraCanEachBeSetAloneLeavingTheOther() {
         scene.setDiceAndCamera(ONE_D20, ABOVE);
 
-        DiceScene.Camera side = new DiceScene.Camera(new Vector3d(0, 0, 150), new Vector3d(), 32);
+        Camera side = new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32);
         scene.setCamera(side);
         assertThat(scene.state().dice()).isEqualTo(ONE_D20);
 

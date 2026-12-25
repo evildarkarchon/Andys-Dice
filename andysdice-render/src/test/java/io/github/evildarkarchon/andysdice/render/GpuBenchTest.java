@@ -48,10 +48,10 @@ class GpuBenchTest {
 
     @Test
     void itsDiceAreAsManyAsAThrowMayHoldRestingApartInsideEveryBuiltInTray() {
-        List<DiceScene.Die> dice = GpuBench.dice();
+        List<Die> dice = GpuBench.dice();
 
         assertThat(dice).hasSize(RollExpressionCaps.MAX_DICE_PER_THROW);
-        for (DiceScene.Die die : dice) {
+        for (Die die : dice) {
             // Resting on the floor: the centre an inradius up.
             assertThat(die.position().y()).isEqualTo(die.kind().inradius());
             for (Tray tray : BuiltInTrays.all()) {
@@ -61,8 +61,8 @@ class GpuBenchTest {
         }
         for (int i = 0; i < dice.size(); i++) {
             for (int j = i + 1; j < dice.size(); j++) {
-                DiceScene.Die a = dice.get(i);
-                DiceScene.Die b = dice.get(j);
+                Die a = dice.get(i);
+                Die b = dice.get(j);
                 // Apart: no two bounding spheres (about 1.6 inradii round a Die) overlap.
                 assertThat(a.position().distance(b.position()))
                         .isGreaterThan(1.6 * (a.kind().inradius() + b.kind().inradius()));

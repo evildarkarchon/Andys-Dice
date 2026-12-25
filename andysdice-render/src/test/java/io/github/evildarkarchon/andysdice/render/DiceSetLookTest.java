@@ -176,9 +176,9 @@ class DiceSetLookTest {
         // Two d6s side by side, posed alike: only their offsets into the swirl differ.
         Still still = capture.take(renderer, () -> {
             scene.setDiceSet(vortex);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 30, 60), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(DieKind.D6, new Vector3d(-10, 0, 0), new Quaterniond()),
-                    new DiceScene.Die(DieKind.D6, new Vector3d(10, 0, 0), new Quaterniond())));
+            scene.setCamera(new Camera(new Vector3d(0, 30, 60), new Vector3d(), 32));
+            scene.setDice(List.of(new Die(DieKind.D6, new Vector3d(-10, 0, 0), new Quaterniond()),
+                    new Die(DieKind.D6, new Vector3d(10, 0, 0), new Quaterniond())));
         }).get(10, TimeUnit.SECONDS);
 
         int differing = 0;
@@ -223,8 +223,8 @@ class DiceSetLookTest {
     private static Still draw(DiceSet set, DieKind kind) throws Exception {
         return capture.take(renderer, () -> {
             scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 25, -40), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(kind, new Vector3d(),
+            scene.setCamera(new Camera(new Vector3d(0, 25, -40), new Vector3d(), 32));
+            scene.setDice(List.of(new Die(kind, new Vector3d(),
                     new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
         }).get(10, TimeUnit.SECONDS);
     }

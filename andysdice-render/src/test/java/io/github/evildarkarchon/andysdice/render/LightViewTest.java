@@ -20,10 +20,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 class LightViewTest {
 
     /** The whole-Tray view: the prototype's default 50° pitch, far enough back to hold the Tray. */
-    private static final DiceScene.Camera WHOLE_TRAY = new CameraPose(new Vector3d(0, 5, 0), 0, 50, 800).camera();
+    private static final Camera WHOLE_TRAY = new CameraPose(new Vector3d(0, 5, 0), 0, 50, 800).camera();
 
     /** A close-up on Dice at rest off the Tray's middle, as the settle-in camera eases in. */
-    private static final DiceScene.Camera CLOSE_UP = new CameraPose(new Vector3d(60, 0, 30), 0, 62, 150).camera();
+    private static final Camera CLOSE_UP = new CameraPose(new Vector3d(60, 0, 30), 0, 62, 150).camera();
 
     @ParameterizedTest
     @EnumSource(LightRig.class)

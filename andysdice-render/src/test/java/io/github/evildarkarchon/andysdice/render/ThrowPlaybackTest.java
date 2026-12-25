@@ -34,7 +34,7 @@ class ThrowPlaybackTest {
     void atTheReleaseEachDieIsAtItsFirstSampleInMillimetres() {
         ThrowPlayback playback = new ThrowPlayback(SLIDE, List.of(DieKind.D6), List.of(NO_TURN));
 
-        DiceScene.Die die = single(playback.diceAt(0));
+        Die die = single(playback.diceAt(0));
 
         assertThat(die.kind()).isEqualTo(DieKind.D6);
         assertPoint(die.position(), 0, 8, 0);
@@ -44,7 +44,7 @@ class ThrowPlaybackTest {
     void betweenSamplesTheDieIsInterpolatedAtThePlaybackTime() {
         ThrowPlayback playback = new ThrowPlayback(SLIDE, List.of(DieKind.D6), List.of(NO_TURN));
 
-        DiceScene.Die die = single(playback.diceAt(SAMPLE / 2));
+        Die die = single(playback.diceAt(SAMPLE / 2));
 
         // Halfway: 1 cm along z, turned 45° about y, so model +x points along (cos 45°, 0, -sin 45°).
         assertPoint(die.position(), 0, 8, 10);
@@ -58,7 +58,7 @@ class ThrowPlaybackTest {
         Quaterniondc turn = new Quaterniond().rotationZ(Math.PI / 2);
         ThrowPlayback playback = new ThrowPlayback(SLIDE, List.of(DieKind.D6), List.of(turn));
 
-        DiceScene.Die die = single(playback.diceAt(SAMPLE));
+        Die die = single(playback.diceAt(SAMPLE));
 
         // Model +x goes to +y under the turn and stays +y under the pose.
         assertPoint(die.orientation().transform(new Vector3d(1, 0, 0)), 0, 1, 0);
@@ -79,7 +79,7 @@ class ThrowPlaybackTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    private static DiceScene.Die single(List<DiceScene.Die> dice) {
+    private static Die single(List<Die> dice) {
         assertThat(dice).hasSize(1);
         return dice.getFirst();
     }

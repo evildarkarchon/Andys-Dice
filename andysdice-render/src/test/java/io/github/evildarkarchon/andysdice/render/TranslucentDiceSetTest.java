@@ -131,8 +131,8 @@ class TranslucentDiceSetTest {
     private static Still draw(DiceSet set, DieKind kind) throws Exception {
         return capture.take(renderer, () -> {
             scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 25, -40), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(kind, new Vector3d(),
+            scene.setCamera(new Camera(new Vector3d(0, 25, -40), new Vector3d(), 32));
+            scene.setDice(List.of(new Die(kind, new Vector3d(),
                     new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
         }).get(10, TimeUnit.SECONDS);
     }

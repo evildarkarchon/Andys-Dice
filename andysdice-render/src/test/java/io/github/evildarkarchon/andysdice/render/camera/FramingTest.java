@@ -5,7 +5,8 @@ import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
+import io.github.evildarkarchon.andysdice.render.Die;
 import java.util.List;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -20,8 +21,8 @@ class FramingTest {
 
     private static final Framing FOOTPRINT = Framing.of(TrayGeometry.rectangle(15, 10, 3));
 
-    private static DiceScene.Die die(DieKind kind, double x, double y, double z) {
-        return new DiceScene.Die(kind, new Vector3d(x, y, z), new Quaterniond());
+    private static Die die(DieKind kind, double x, double y, double z) {
+        return new Die(kind, new Vector3d(x, y, z), new Quaterniond());
     }
 
     @Test
@@ -33,7 +34,7 @@ class FramingTest {
         assertThat(pose.target()).isEqualTo(new Vector3d(0, 5, 0));
         // The depth (near wall to far wall, tilted by the pitch) is what limits a 16:10 view.
         assertThat(pose.distance()).isCloseTo(474.82, within(0.01));
-        DiceScene.Camera camera = pose.camera();
+        Camera camera = pose.camera();
         assertThat(camera.eye().z()).isNegative();
         assertThat(camera.eye().y()).isPositive();
         assertThat(camera.fovYDegrees()).isEqualTo(32);
@@ -74,7 +75,7 @@ class FramingTest {
     void thePoseIsAnOrbitAroundTheTarget() {
         CameraPose pose = new CameraPose(new Vector3d(10, 0, 0), 90, 30, 100);
 
-        DiceScene.Camera camera = pose.camera();
+        Camera camera = pose.camera();
 
         assertThat(camera.target()).isEqualTo(new Vector3d(10, 0, 0));
         assertThat(camera.eye().x()).isCloseTo(10 + 86.6025, within(1e-3));
