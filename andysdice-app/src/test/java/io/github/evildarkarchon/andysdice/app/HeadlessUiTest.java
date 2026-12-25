@@ -143,6 +143,16 @@ abstract class HeadlessUiTest {
     }
 
     /**
+     * Returns the {@link RollController.PhysicsJobs} passed to {@link RollSession#prepare}. Override in subclasses that
+     * need a custom physics seam (for example, a synchronous throw from {@code submit}).
+     *
+     * @return the physics seam; {@link #physics} by default
+     */
+    protected RollController.PhysicsJobs physicsJobs() {
+        return physics;
+    }
+
+    /**
      * Customizes the {@link RollSession.Opener} after headless defaults have been installed and before
      * {@link RollSession.Opener#open()} runs. Runs on the JavaFX Application Thread with {@link #clock},
      * {@link #simulator}, {@link #physics}, {@link #faces}, {@link #pulses}, {@link #tray}, and {@link #stage}
@@ -184,7 +194,7 @@ abstract class HeadlessUiTest {
         onFx(() -> {
             tray = new StandInTray(clock);
             stage = new Stage();
-            RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physics)
+            RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physicsJobs())
                     .adapters(a -> a.withPulses(pulses)
                             .withGenerators(generators)
                             .withWallClock(wallClock)

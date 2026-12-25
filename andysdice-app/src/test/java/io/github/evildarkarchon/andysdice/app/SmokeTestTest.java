@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterEach;
@@ -110,6 +111,33 @@ class SmokeTestTest {
         assertThat(inFlight.get()).isNotNull();
 
         inFlight.get().completeExceptionally(new IllegalStateException("physics boom"));
+        assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
+        onFx(() -> {});
+
+        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
+        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
+        assertThat(smokeExits).isEmpty();
+    }
+
+    @Test
+    void runDoesNotOverrideExitStatusWhenSynchronousPhysicsFailureAbandonsTheRoll() throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        FailureGuard guard = new FailureGuard(null);
+        RollController.PhysicsJobs throwingPhysics = job -> {
+            throw new RejectedExecutionException("physics worker closed");
+        };
+        List<Integer> failureQuits = new ArrayList<>();
+        stage = fromFx(Stage::new);
+        StandInTray tray = fromFx(() -> new StandInTray(clock));
+        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, throwingPhysics)
+                .onFailure(guard, () -> failureQuits.add(AndysDice.RUNTIME_FAILED), true)
+                .adapters(a -> a.withPulses(new HandPulses())
+                        .withGenerators(Generators.seededFrom(new SplittableRandom(7)))
+                        .withAudio(SilentAudioSink::open))
+                .open());
+
+        List<Integer> smokeExits = new ArrayList<>();
+        onFx(() -> SmokeTest.run(session, smokeExits::add));
         assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
         onFx(() -> {});
 

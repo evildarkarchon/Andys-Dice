@@ -31,7 +31,10 @@ import java.util.random.RandomGenerator;
  * rest. The Dice then stay on the Tray until the next Roll is ready to play.
  *
  * <p>A Failed Roll (the Dice wouldn't settle, or too many rerolls) is known before anything moves: the Tray
- * keeps the previous Roll's Dice and the status carries the spec's message. So does a pre-simulation that broke.
+ * keeps the previous Roll's Dice and the status carries the spec's message. Any physics runtime failure during
+ * pre-simulation ends the session instead: this controller immediately {@linkplain #abandon abandons} rolling
+ * (turning an in-flight Roll into a {@link RollStatus.Lost Lost Roll}) and reports the failure to
+ * {@link FailureGuard} under {@link FailureGuard#PHYSICS_THREAD}.
  *
  * <p>It also holds the Queued Roll (spec §3.2 "Entry"): a Roll asked for while one is under way waits behind it and
  * starts about {@value #BEAT_SECONDS} s after its Roll Result is revealed, or after it fails. There is at most one;
@@ -145,6 +148,7 @@ final class RollController {
     private final RandomGenerator releases;
     private Tray throwInto;
     private final TrayView tray;
+    private final FailureGuard failures;
 
     /** Told every snapshot, in the order added; only ever added to. */
     private final List<Consumer<RollState>> listeners = new ArrayList<>();
@@ -184,9 +188,11 @@ final class RollController {
      * @param throwInto the chosen Tray (ADR-0010), whose shape and physics materials every Throw is simulated in
      *     until a look is set ({@link #setLook}); the view draws the same Tray
      * @param tray where the Roll is drawn
+     * @param failures where physics runtime failures are reported under {@link FailureGuard#PHYSICS_THREAD}
      */
     RollController(PlaybackClock clock, Pulses pulses, PhysicsJobs physics, Executor fxThread,
-            FaceValueGenerator faceValues, RandomGenerator releases, Tray throwInto, TrayView tray) {
+            FaceValueGenerator faceValues, RandomGenerator releases, Tray throwInto, TrayView tray,
+            FailureGuard failures) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.pulses = Objects.requireNonNull(pulses, "pulses");
         this.physics = Objects.requireNonNull(physics, "physics");
@@ -195,6 +201,7 @@ final class RollController {
         this.releases = Objects.requireNonNull(releases, "releases");
         this.throwInto = Objects.requireNonNull(throwInto, "throwInto");
         this.tray = Objects.requireNonNull(tray, "tray");
+        this.failures = Objects.requireNonNull(failures, "failures");
         state = snapshot();
         clock.addListener(c -> advanced());
     }
@@ -315,31 +322,35 @@ final class RollController {
     /** Starts a Roll now: pre-simulates its whole chain on the physics worker. */
     private void start(RollRequest request) {
         RollExpression expression = request.expression();
-        // The Roll is under way from here: the status says so (underWay()).
-        setStatus(new RollStatus.PreSimulating(expression));
         // The Tray this Roll is planned in, taken now: one picked while it pre-simulates is the next Roll's. Its
         // chain carries this one (#67), so the Roll is heard in the Tray it was simulated in.
         Tray plannedIn = throwInto;
-        // And drawn in it to the end: a Tray picked meanwhile waits for this Roll (setLook).
+        // And drawn in it to the end: a Tray picked meanwhile waits for this Roll (setLook). Set before PreSimulating
+        // is published so a listener reacting to PreSimulating sees a valid rollingIn.
         rollingIn = plannedIn;
+        // The Roll is under way from here: the status says so (underWay()).
+        setStatus(new RollStatus.PreSimulating(expression));
         CompletableFuture<RollPlan> planned;
         try {
             // Choose and pre-simulate the whole chain on the worker before anything plays (ADR-0001, ADR-0014).
             // An Escaped Die's Attempt is never kept (ADR-0003), so only Attempts inside the walls ever play.
             TrayGeometry geometry = plannedIn.geometry();
             TrayMaterials materials = plannedIn.materials();
-            planned = physics.submit(simulator -> new ThrowPlanner(simulator, geometry, materials)
-                    .plan(expression, faceValues, releases));
-        } catch (RuntimeException e) {
-            // A worker that has been closed rejects the job outright rather than through the future.
-            planned = CompletableFuture.failedFuture(e);
+            planned = Objects.requireNonNull(
+                    physics.submit(simulator -> new ThrowPlanner(simulator, geometry, materials)
+                            .plan(expression, faceValues, releases)),
+                    "planned");
+        } catch (Throwable e) {
+            physicsFailed(e);
+            return;
         }
         planned.whenCompleteAsync((plan, error) -> arrived(request, plannedIn, plan, error), fxThread);
     }
 
     /**
      * Ends the session's rolling for good, once a runtime failure has ended the session (spec §3.2 "Runtime
-     * failure"; the failure guard's callback calls it, after the failure panel is shown). A Roll in motion stops
+     * failure"; called directly by this controller on a physics crash before reporting to {@link FailureGuard}, and
+     * idempotently by the failure guard's callback after the failure panel is shown). A Roll in motion stops
      * where it is and is never revealed, and one still pre-simulating never plays: either becomes a
      * {@link RollStatus.Lost Lost Roll}, which never joins the Roll History (ADR-0007: a Roll interrupted before it
      * rests is lost, because it was never shown). With no Roll under way the status stays as it was: a Roll at rest
@@ -374,16 +385,21 @@ final class RollController {
      */
     private void arrived(RollRequest request, Tray plannedIn, RollPlan plan, Throwable error) {
         RollExpression expression = request.expression();
-        if (abandoned) {
-            // The session failed while this Roll pre-simulated: it was never shown, so it is simply lost.
-            return;
-        }
         if (error != null) {
-            fail(RollStatus.Failed.broken(expression, describe(error)), error);
+            physicsFailed(error);
             return;
         }
         switch (plan) {
+            case null -> physicsFailed(new IllegalStateException("physics worker returned a null RollPlan"));
+            // The expression arrived parsed, so the planner never sees an invalid one.
+            case RollPlan.Invalid invalid -> physicsFailed(new IllegalStateException(
+                    "planner rejected parsed Roll Expression " + expression.canonical() + ": "
+                            + invalid.error().message()));
             case RollPlan.Planned planned -> {
+                if (abandoned) {
+                    // The session failed while this Roll pre-simulated: it was never shown, so it is simply lost.
+                    return;
+                }
                 ChainPlayback chain = new ChainPlayback(planned, plannedIn);
                 tray.show(chain);
                 // Playback starts now on the clock, wherever the clock has got to.
@@ -395,17 +411,25 @@ final class RollController {
                 // sound places its Throws from (#59).
                 setStatus(new RollStatus.Playing(expression, chain, start));
             }
-            case RollPlan.Failed failed -> fail(RollStatus.Failed.of(expression, failed.reason()), null);
-            // The expression arrived parsed, so the planner never sees an invalid one.
-            case RollPlan.Invalid invalid -> fail(RollStatus.Failed.broken(expression, invalid.error().message()),
-                    null);
+            case RollPlan.Failed failed -> {
+                if (abandoned) {
+                    return;
+                }
+                fail(new RollStatus.Failed(expression, failed.reason()));
+            }
         }
     }
 
+    /** Ends rolling immediately and reports a physics runtime failure under {@link FailureGuard#PHYSICS_THREAD}. */
+    private void physicsFailed(Throwable error) {
+        abandon();
+        failures.report(FailureGuard.PHYSICS_THREAD, error);
+    }
+
     /** Ends the Roll as failed: nothing was drawn, so the Tray still holds the previous Roll's Dice. */
-    private void fail(RollStatus.Failed failed, Throwable error) {
+    private void fail(RollStatus.Failed failed) {
         LOG.log(System.Logger.Level.WARNING, "Roll of " + failed.expression().canonical() + " failed: "
-                + failed.message(), error);
+                + failed.text());
         // A Queued Roll waits out the beat from the failure, with the Failed Roll's message shown through it.
         ended();
         // Nothing of this Roll was drawn, so a Tray picked while it pre-simulated is drawn with its message.
@@ -558,10 +582,5 @@ final class RollController {
             // Empty unless a listener threw; what it left untold is stale by the next change, so it is dropped.
             untold.clear();
         }
-    }
-
-    private static String describe(Throwable error) {
-        Throwable cause = Failure.unwrap(error);
-        return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
     }
 }
