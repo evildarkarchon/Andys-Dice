@@ -115,20 +115,19 @@ public final class Gallery {
     public static List<Path> write(Path directory) throws IOException {
         Files.createDirectories(directory);
         CaptureTransport capture = new CaptureTransport();
-        DiceScene scene = new DiceScene();
         List<Path> written = new ArrayList<>();
-        try (RenderThread renderer = RenderThread.start(capture, scene)) {
+        try (DiceRenderer renderer = DiceRenderer.start(capture)) {
             renderer.resize(SIZE_PX, SIZE_PX);
             for (DiceSet set : DiceSetCatalogue.builtIn().diceSets()) {
                 Path setDirectory = Files.createDirectories(directory.resolve(set.identity()));
                 for (DieKind kind : DieKind.values()) {
+                    Camera camera = camera(kind);
                     for (Pose pose : Pose.values()) {
-                        Still still = await(capture.take(renderer, () -> {
-                            scene.setDiceSet(set);
-                            scene.setCamera(camera(kind));
-                            scene.setDice(List.of(new Die(kind, new Vector3d(),
-                                    orientation(kind, pose))));
-                        }));
+                        RenderFrame frame = RenderFrame.EMPTY
+                                .withDiceSet(set)
+                                .withCamera(camera)
+                                .withDice(List.of(new Die(kind, new Vector3d(), orientation(kind, pose))));
+                        Still still = await(capture.take(renderer, frame));
                         Path file = setDirectory.resolve(kind.name().toLowerCase(Locale.ROOT) + "-"
                                 + pose.name().toLowerCase(Locale.ROOT).replace('_', '-') + ".png");
                         png(still.toImage(), file);
@@ -136,15 +135,16 @@ public final class Gallery {
                     }
                 }
             }
-            // After the Dice Sets: once the scene has a Tray it always draws one.
             Path rigDirectory = Files.createDirectories(directory.resolve(LIGHT_RIG_DIRECTORY));
+            List<Die> resting = restingSet();
             for (Tray tray : BuiltInTrays.all()) {
                 Camera camera = Framing.of(tray.geometry()).wholeTray(1).camera();
                 for (LightRig rig : LightRig.values()) {
-                    Still still = await(capture.take(renderer, () -> {
-                        scene.setLook(new Look(DiceSetCatalogue.builtIn().fallback(), tray, rig));
-                        scene.setDiceAndCamera(restingSet(), camera);
-                    }));
+                    RenderFrame frame = RenderFrame.EMPTY
+                            .withLook(new Look(DiceSetCatalogue.builtIn().fallback(), tray, rig))
+                            .withDice(resting)
+                            .withCamera(camera);
+                    Still still = await(capture.take(renderer, frame));
                     Path file = rigDirectory.resolve(tray.identity() + "-" + rig.name().toLowerCase(Locale.ROOT)
                             + ".png");
                     png(still.toImage(), file);

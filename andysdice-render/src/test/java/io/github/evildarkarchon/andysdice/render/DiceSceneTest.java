@@ -17,9 +17,9 @@ import org.joml.Vector3dc;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.api.Test;
 
 /**
  * The dice renderer on a real GL 3.3 core context (ADR-0005): every Die Kind is drawn, with its rounded mesh,
@@ -31,19 +31,17 @@ class DiceSceneTest {
     private static final int SIZE = 96;
 
     private static CaptureTransport capture;
-    private static DiceScene scene;
-    private static RenderThread renderer;
+    private static DiceRenderer renderer;
 
     @BeforeAll
-    static void startRenderThread() {
+    static void startRenderer() {
         capture = new CaptureTransport();
-        scene = new DiceScene();
-        renderer = RenderThread.start(capture, scene);
+        renderer = DiceRenderer.start(capture);
         renderer.resize(SIZE, SIZE);
     }
 
     @AfterAll
-    static void stopRenderThread() {
+    static void stopRenderer() {
         if (renderer != null) {
             renderer.close();
         }
@@ -52,16 +50,16 @@ class DiceSceneTest {
     @ParameterizedTest
     @EnumSource(DieKind.class)
     void everyDieKindIsDrawnWithItsRoundedMesh(DieKind kind) throws Exception {
-        Still still = capture.take(renderer, () -> {
-            scene.setCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32));
-            scene.setDice(List.of(new Die(kind, new Vector3d(), new Quaterniond())));
-        }).get(10, TimeUnit.SECONDS);
+        RenderFrame frame = RenderFrame.EMPTY
+                .withCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32))
+                .withDice(List.of(new Die(kind, new Vector3d(), new Quaterniond())));
+        Still still = capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
 
         assertThat(still.width()).isEqualTo(SIZE);
-        assertThat(still.argb(0, 0)).isEqualTo(DiceScene.BACKGROUND_ARGB);
+        assertThat(still.argb(0, 0)).isEqualTo(RenderFrame.BACKGROUND_ARGB);
         assertThat(still.argb(SIZE / 2, SIZE / 2)).as("the die covers the centre")
-                .isNotEqualTo(DiceScene.BACKGROUND_ARGB);
-        int drawn = renderer.submit(() -> scene.drawnTriangles(kind)).get(10, TimeUnit.SECONDS);
+                .isNotEqualTo(RenderFrame.BACKGROUND_ARGB);
+        int drawn = renderer.submit(() -> renderer.drawnTriangles(kind)).get(10, TimeUnit.SECONDS);
         assertThat(drawn).isEqualTo(DieMesh.of(kind).triangleCount());
     }
 
@@ -82,19 +80,19 @@ class DiceSceneTest {
         // Straight down on the Die at rest, its last face up (the d4: on the table, so its corner points up).
         Vector3dc toward = new Vector3d(0, kind == DieKind.D4 ? -1 : 1, 0);
         Quaterniond rest = new Quaterniond().rotationTo(kind.solid().faces().getLast().normal(), toward);
-        Still still = capture.take(renderer, () -> {
-            // Ivory / black: dark ink on a light body, so ink pixels are told apart by colour alone.
-            scene.setDiceSet(DiceSetCatalogue.builtIn().find("02-ivory").orElseThrow());
-            scene.setCamera(new Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32));
-            scene.setDice(List.of(new Die(kind, new Vector3d(), rest)));
-        }).get(10, TimeUnit.SECONDS);
+        // Ivory / black: dark ink on a light body, so ink pixels are told apart by colour alone.
+        RenderFrame frame = RenderFrame.EMPTY
+                .withDiceSet(DiceSetCatalogue.builtIn().find("02-ivory").orElseThrow())
+                .withCamera(new Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32))
+                .withDice(List.of(new Die(kind, new Vector3d(), rest)));
+        Still still = capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
 
         int covered = 0;
         int ink = 0;
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
                 int argb = still.argb(x, y);
-                if (argb == DiceScene.BACKGROUND_ARGB) {
+                if (argb == RenderFrame.BACKGROUND_ARGB) {
                     continue;
                 }
                 covered++;
@@ -124,34 +122,34 @@ class DiceSceneTest {
                 new Pose(new Vector3(3, 0, 0), Orientation.IDENTITY));
         assertThat(die.position()).isEqualTo(new Vector3d(30, 0, 0));
 
-        Still still = capture.take(renderer, () -> {
-            scene.setCamera(new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
-            scene.setDice(List.of(die));
-        }).get(10, TimeUnit.SECONDS);
+        RenderFrame frame = RenderFrame.EMPTY
+                .withCamera(new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32))
+                .withDice(List.of(die));
+        Still still = capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
 
         assertThat(still.argb(SIZE / 2, SIZE / 2)).as("nothing at the centre")
-                .isEqualTo(DiceScene.BACKGROUND_ARGB);
+                .isEqualTo(RenderFrame.BACKGROUND_ARGB);
         assertThat(still.argb(SIZE * 3 / 4, SIZE / 2)).as("the die right of centre")
-                .isNotEqualTo(DiceScene.BACKGROUND_ARGB);
+                .isNotEqualTo(RenderFrame.BACKGROUND_ARGB);
     }
 
     @Test
     void theDiceAndTheCameraHandedOverTogetherAreDrawnTogether() throws Exception {
-        // A Die 3 cm right of the origin, and a camera moved over to look straight at it: in one call, so no frame
-        // can show the moved Die from the old camera or the old Dice from the moved one.
+        // A Die 3 cm right of the origin, and a camera moved over to look straight at it: in one RenderFrame, so no
+        // frame can show the moved Die from the old camera or the old Dice from the moved one.
         Die die = new Die(DieKind.D6, new Vector3d(30, 0, 0), new Quaterniond());
         Camera facingIt = new Camera(new Vector3d(30, 0, 150), new Vector3d(30, 0, 0), 32);
+        RenderFrame before = RenderFrame.EMPTY
+                .withCamera(new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
+        capture.take(renderer, before).get(10, TimeUnit.SECONDS);
 
-        Still still = capture.take(renderer, () -> {
-            scene.setCamera(new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
-            scene.setDice(List.of());
-            scene.setDiceAndCamera(List.of(die), facingIt);
-        }).get(10, TimeUnit.SECONDS);
+        Still still = capture.take(renderer, before.withDice(List.of(die)).withCamera(facingIt))
+                .get(10, TimeUnit.SECONDS);
 
         assertThat(still.argb(SIZE / 2, SIZE / 2)).as("the die at the centre, where the camera looks")
-                .isNotEqualTo(DiceScene.BACKGROUND_ARGB);
+                .isNotEqualTo(RenderFrame.BACKGROUND_ARGB);
         assertThat(still.argb(SIZE / 8, SIZE / 2)).as("nothing far left of it")
-                .isEqualTo(DiceScene.BACKGROUND_ARGB);
+                .isEqualTo(RenderFrame.BACKGROUND_ARGB);
     }
 
     @Test
@@ -175,11 +173,11 @@ class DiceSceneTest {
 
     /** Draws one Die from close in front, in the default Dice Set. */
     private static Still dieWithGlow(Die die) throws Exception {
-        return capture.take(renderer, () -> {
-            scene.setDiceSet(DiceSetCatalogue.builtIn().fallback());
-            scene.setCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32));
-            scene.setDice(List.of(die));
-        }).get(10, TimeUnit.SECONDS);
+        RenderFrame frame = RenderFrame.EMPTY
+                .withDiceSet(DiceSetCatalogue.builtIn().fallback())
+                .withCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32))
+                .withDice(List.of(die));
+        return capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
     }
 
     /** The red, green and blue sums over every pixel the Die covers. */
@@ -188,7 +186,7 @@ class DiceSceneTest {
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
                 int argb = still.argb(x, y);
-                if (argb != DiceScene.BACKGROUND_ARGB) {
+                if (argb != RenderFrame.BACKGROUND_ARGB) {
                     sums[0] += (argb >> 16) & 0xff;
                     sums[1] += (argb >> 8) & 0xff;
                     sums[2] += argb & 0xff;
@@ -200,11 +198,11 @@ class DiceSceneTest {
 
     @Test
     void withNoDiceOnlyTheBackgroundIsDrawn() throws Exception {
-        Still still = capture.take(renderer, () -> scene.setDice(List.of())).get(10, TimeUnit.SECONDS);
+        Still still = capture.take(renderer, RenderFrame.EMPTY).get(10, TimeUnit.SECONDS);
 
         for (int y = 0; y < SIZE; y += 8) {
             for (int x = 0; x < SIZE; x += 8) {
-                assertThat(still.argb(x, y)).isEqualTo(DiceScene.BACKGROUND_ARGB);
+                assertThat(still.argb(x, y)).isEqualTo(RenderFrame.BACKGROUND_ARGB);
             }
         }
     }
