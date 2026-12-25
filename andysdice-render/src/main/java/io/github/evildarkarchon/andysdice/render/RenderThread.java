@@ -116,7 +116,7 @@ public final class RenderThread implements AutoCloseable {
      * @throws IllegalStateException off the render thread
      */
     static void checkRenderThread() {
-        if (Thread.currentThread() != renderThread) {
+        if (Thread.currentThread() != renderThread && !DiceRenderer.isRenderThread()) {
             throw new IllegalStateException("GL work must run on the render thread (ADR-0002), not on "
                     + Thread.currentThread().getName());
         }
