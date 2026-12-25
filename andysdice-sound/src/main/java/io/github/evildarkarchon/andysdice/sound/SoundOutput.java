@@ -28,12 +28,8 @@ public interface SoundOutput extends AutoCloseable {
     /** Told what happened to the device. */
     @FunctionalInterface
     interface Listener {
-        /**
-         * No line could be opened: at start-up, or for a Throw. Called on the audio thread, every time.
-         *
-         * @param cause why
-         */
-        void unavailable(SinkException cause);
+        /** No line could be opened: at start-up, or for a Throw. Called on the audio thread, every time. */
+        void unavailable();
     }
 
     /**
@@ -46,23 +42,7 @@ public interface SoundOutput extends AutoCloseable {
      * @return the running output
      */
     static SoundOutput start(PlaybackClock clock, RandomGenerator soundRandom, Listener listener) {
-        return start(clock, soundRandom, LineSink::open, listener);
-    }
-
-    /**
-     * Starts the sound output with a supplied sink opener, following {@code clock} on real time with the built-in
-     * sample bank, the default A/V offset and the default shaping tunables. Call on the playback clock's thread.
-     *
-     * @param clock the playback clock to follow
-     * @param soundRandom the sound generator: every variation choice draws from it and nothing else does
-     * @param opener opens a sink on the audio device
-     * @param listener told when no device can be opened
-     * @return the running output
-     */
-    static SoundOutput start(PlaybackClock clock, RandomGenerator soundRandom, AudioSink.Opener opener,
-            Listener listener) {
-        return AudioOutput.start(SampleBank::builtIn, soundRandom, clock, opener, listener, System::nanoTime,
-                AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
+        return AudioOutput.start(clock, soundRandom, LineSink::open, listener);
     }
 
     /**

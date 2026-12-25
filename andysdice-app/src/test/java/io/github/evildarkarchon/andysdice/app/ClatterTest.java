@@ -6,7 +6,6 @@ import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.Camera;
-import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
 import java.nio.charset.StandardCharsets;
@@ -156,9 +155,9 @@ class ClatterTest extends HeadlessUiTest {
         simulator.clatter = true;
 
         // Fire from the test thread (off the FX thread, as the audio thread does) multiple times.
-        sound.triggerUnavailable(new SinkException("no device at start-up", null));
-        sound.triggerUnavailable(new SinkException("no device on first throw", null));
-        sound.triggerUnavailable(new SinkException("no device on second throw", null));
+        sound.triggerUnavailable();
+        sound.triggerUnavailable();
+        sound.triggerUnavailable();
 
         roll("1d6");
         playToRest();

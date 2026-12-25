@@ -7,7 +7,7 @@ import java.io.Serial;
  * current sound is dropped and the default device is tried again at the next Throw (ADR-0012 "Failure means
  * silence").
  */
-public final class SinkException extends Exception {
+final class SinkException extends Exception {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -18,7 +18,7 @@ public final class SinkException extends Exception {
      * @param message what failed
      * @param cause the underlying failure, or {@code null}
      */
-    public SinkException(String message, Throwable cause) {
+    SinkException(String message, Throwable cause) {
         super(message, cause);
     }
 }
