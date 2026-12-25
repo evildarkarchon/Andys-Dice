@@ -58,7 +58,7 @@ final class GlAtlas {
      * @param atlas the rasterised atlas
      */
     GlAtlas(NumeralAtlas atlas) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         int size = atlas.sizePx();
         mmPerUv = (float) atlas.layout().mmPerUv();
         // Rows of two bytes per pixel need not be 4-byte aligned; tell GL, and put the default back after.
@@ -123,7 +123,7 @@ final class GlAtlas {
 
     /** Deletes the textures. */
     void delete() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         glDeleteTextures(mask);
         glDeleteTextures(slope);
     }

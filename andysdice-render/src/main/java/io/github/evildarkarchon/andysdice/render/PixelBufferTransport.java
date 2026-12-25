@@ -80,7 +80,7 @@ final class PixelBufferTransport implements FrameTransport {
 
     @Override
     public void open(Runnable wakeUp) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         this.wakeUp = wakeUp;
         for (int i = 0; i < RING; i++) {
             idle.add(new Slot(glGenBuffers()));
@@ -90,13 +90,13 @@ final class PixelBufferTransport implements FrameTransport {
 
     @Override
     public boolean canSubmit() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         return open && !idle.isEmpty();
     }
 
     @Override
     public void submit(int width, int height) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (!canSubmit()) {
             throw new IllegalStateException("every pixel-pack buffer is in flight");
         }
@@ -122,7 +122,7 @@ final class PixelBufferTransport implements FrameTransport {
 
     @Override
     public boolean pump() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         // Only the newest finished readback is worth showing; older finished ones are dropped uncopied.
         Slot newest = null;
         while (!inFlight.isEmpty() && finished(inFlight.peek())) {
@@ -147,7 +147,7 @@ final class PixelBufferTransport implements FrameTransport {
 
     @Override
     public void close() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         open = false;
         for (Slot slot : inFlight) {
             glDeleteSync(slot.fence);

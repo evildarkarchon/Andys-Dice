@@ -242,15 +242,6 @@ public final class DiceRenderer implements AutoCloseable {
     }
 
     /**
-     * Temporary bridge for legacy {@link RenderThread#checkRenderThread()} until {@code RenderThread} is removed.
-     *
-     * @return {@code true} if the current thread is this renderer's render thread
-     */
-    static boolean isRenderThread() {
-        return Thread.currentThread() == renderThread;
-    }
-
-    /**
      * Publishes {@code frame} atomically as the latest frame and schedules a draw. Bursts coalesce so the render
      * thread always draws the newest snapshot. Non-blocking and safe from any thread; quietly no-ops after
      * {@link #close()} or death (still validating non-null).

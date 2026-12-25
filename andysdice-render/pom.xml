@@ -3,10 +3,6 @@
   render: mesh and numeral-atlas generation, the LWJGL GL renderer and shaders, native context creation and
   the FBO/PBO bridge (spec §5, ADR-0002). Tests that need a GL 3.3 context carry the JUnit tag "gl".
 
-  Dev run of the bridge's test window (a flat-shaded cube in a JavaFX window, ticket #33):
-      mvn -pl andysdice-render -am process-classes -Ptest-window
-  Add -DtestWindow.seconds=5 to have it exit by itself and print how many frames it presented.
-
   Dev-only gallery (ADR-0005, ticket #40): a still of every Die Kind in fixed poses, in every built-in Dice Set
   (#42), written as PNGs to andysdice-render/target/gallery:
       mvn -pl andysdice-render -am process-classes -Pgallery
@@ -32,8 +28,6 @@
         <!-- The LWJGL natives jar for this OS (the profiles below switch it). It is only ever unpacked into
              the natives directory, never put on the module path (ADR-0004). -->
         <lwjgl.natives>natives-windows</lwjgl.natives>
-        <!-- Seconds the dev test window runs before exiting by itself; empty runs it until closed. -->
-        <testWindow.seconds></testWindow.seconds>
     </properties>
 
     <dependencies>
@@ -112,46 +106,9 @@
     </build>
 
     <profiles>
-        <!-- The dev run of the test window, with the shared JVM option set (ADR-0004). A profile of this module
-             only, so -am can build the modules it needs without trying to run anything in them. -->
-        <profile>
-            <id>test-window</id>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.codehaus.mojo</groupId>
-                        <artifactId>exec-maven-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>test-window</id>
-                                <phase>process-classes</phase>
-                                <goals>
-                                    <goal>exec</goal>
-                                </goals>
-                                <configuration>
-                                    <!-- Maven's own JDK (27), not whatever java is first on PATH. -->
-                                    <executable>${java.home}/bin/java</executable>
-                                    <!-- The shared option sets hold several options each; the launcher splits
-                                         JDK_JAVA_OPTIONS on spaces, where a single <argument> would not. -->
-                                    <environmentVariables>
-                                        <JDK_JAVA_OPTIONS>${andysdice.nativeAccess} ${andysdice.lwjglOptions}</JDK_JAVA_OPTIONS>
-                                    </environmentVariables>
-                                    <arguments>
-                                        <argument>--module-path</argument>
-                                        <modulepath/>
-                                        <argument>--module</argument>
-                                        <argument>io.github.evildarkarchon.andysdice.render/io.github.evildarkarchon.andysdice.render.TestSceneWindow</argument>
-                                        <argument>${testWindow.seconds}</argument>
-                                    </arguments>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
         <!-- The dev-only gallery (ADR-0005, ticket #40): a still of every Die Kind in fixed poses, written to
-             target/gallery. Same shared option sets as the test window. -->
+             target/gallery, with the shared JVM option sets (ADR-0004). A profile of this module only, so -am
+             can build the modules it needs without trying to run anything in them. -->
         <profile>
             <id>gallery</id>
             <build>

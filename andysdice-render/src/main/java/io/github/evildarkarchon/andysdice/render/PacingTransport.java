@@ -36,18 +36,18 @@ final class PacingTransport implements FrameTransport {
 
     @Override
     public void open(Runnable wakeUp) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
     }
 
     @Override
     public boolean canSubmit() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         return fences.size() < IN_FLIGHT;
     }
 
     @Override
     public void submit(int width, int height) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         fences.add(glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
         // Flushed so the fence (and the frame's timer query) reaches the GPU without anyone waiting on it.
         glFlush();
@@ -55,7 +55,7 @@ final class PacingTransport implements FrameTransport {
 
     @Override
     public boolean pump() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         while (!fences.isEmpty()) {
             long fence = fences.peek();
             int status = glClientWaitSync(fence, 0, 0);
@@ -74,7 +74,7 @@ final class PacingTransport implements FrameTransport {
 
     @Override
     public void close() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         fences.forEach(fence -> glDeleteSync(fence));
         fences.clear();
     }
