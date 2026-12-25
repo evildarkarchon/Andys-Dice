@@ -75,9 +75,7 @@ class SoundModuleTest {
 
     @Test
     void soundOutputExposesOnlyItsEightPublicMethods() {
-        List<Method> publicMethods = Arrays.stream(SoundOutput.class.getDeclaredMethods())
-                .filter(method -> Modifier.isPublic(method.getModifiers()) && !method.isSynthetic())
-                .toList();
+        List<Method> publicMethods = publicMethods(SoundOutput.class);
         assertThat(publicMethods)
                 .extracting(Method::getName)
                 .containsExactlyInAnyOrder("start", "play", "setVolume", "volume", "setMuted", "muted",
@@ -92,12 +90,16 @@ class SoundModuleTest {
 
     @Test
     void soundOutputListenerExposesOnlyZeroArgumentUnavailable() {
-        List<Method> publicMethods = Arrays.stream(SoundOutput.Listener.class.getDeclaredMethods())
-                .filter(method -> Modifier.isPublic(method.getModifiers()) && !method.isSynthetic())
-                .toList();
+        List<Method> publicMethods = publicMethods(SoundOutput.Listener.class);
         assertThat(publicMethods)
                 .extracting(Method::getName)
                 .containsExactly("unavailable");
         assertThat(publicMethods.getFirst().getParameterTypes()).isEmpty();
+    }
+
+    private static List<Method> publicMethods(Class<?> type) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()) && !method.isSynthetic())
+                .toList();
     }
 }

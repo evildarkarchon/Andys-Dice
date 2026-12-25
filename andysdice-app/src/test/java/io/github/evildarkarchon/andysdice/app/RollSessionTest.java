@@ -178,12 +178,9 @@ class RollSessionTest {
         assertThatThrownBy(() -> live.withWallClock(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> live.withSound(null)).isInstanceOf(NullPointerException.class);
 
-        RollSession.Adapters customized = live
-                .withPulses(new HandPulses())
-                .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
-                .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                .withSound(FakeSoundOutput::silent);
-        assertThat(customized).isNotSameAs(live);
+        assertThat(live.withPulses(new HandPulses())).isNotSameAs(live);
+        assertThat(live.withGenerators(Generators.seededFrom(new SplittableRandom(1)))).isNotSameAs(live);
+        assertThat(live.withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))).isNotSameAs(live);
         assertThat(live.withSound(FakeSoundOutput::silent)).isNotSameAs(live);
     }
 
@@ -625,7 +622,8 @@ class RollSessionTest {
     }
 
     @Test
-    void resultStripLeadsHistoryTabAndAttachSessionWiresRestingAndNoticesAndProbeTracksLiveState() throws Exception {
+    void resultStripLeadsHistoryTabAttachSessionWiresRestingAndNoticesSoundControlsUpdateSoundOutputAndProbeFlushesPersistence()
+            throws Exception {
         PlaybackClock clock = new PlaybackClock();
         ScriptedSimulator simulator = new ScriptedSimulator();
         HeldPhysics physics = new HeldPhysics(simulator);
