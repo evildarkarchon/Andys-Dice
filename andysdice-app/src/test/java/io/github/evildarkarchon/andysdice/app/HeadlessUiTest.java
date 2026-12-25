@@ -44,8 +44,9 @@ import org.junit.jupiter.api.io.TempDir;
  *       phases, Looks, Quality Presets, and rest on the injected clock;</li>
  *   <li>the injected playback clock ({@link #clock}), which only {@link #advance} moves: tests never sleep and
  *       JavaFX's own pulse never plays a Roll ({@link HandPulses});</li>
- *   <li>the silent audio sink ({@link SilentAudioSink}), so tests never touch the OS sound device unless overridden
- *       via {@link #configureSession}.</li>
+ *   <li>the synchronous stand-in sound output ({@link #sound}, {@link FakeSoundOutput}), so tests spawn zero audio
+ *       threads, decode zero WAV samples, and never touch the OS sound device unless overridden via
+ *       {@link #configureSession}.</li>
  * </ul>
  * Face Values come from {@link #faces}: script the ones a test checks ({@code faces.then(1, 4, 5)}) before it
  * rolls; any draw past the script comes from a fixed seed.
@@ -103,6 +104,8 @@ abstract class HeadlessUiTest {
     protected HandPulses pulses;
     /** The stand-in tray. */
     protected StandInTray tray;
+    /** The synchronous stand-in sound output, initialized fresh on each {@link #openApp()}. */
+    protected FakeSoundOutput sound;
     /** The app under test: controller and Roll UI. */
     protected RollSession session;
     /** The app window. */
@@ -155,8 +158,8 @@ abstract class HeadlessUiTest {
     /**
      * Customizes the {@link RollSession.Opener} after headless defaults have been installed and before
      * {@link RollSession.Opener#open()} runs. Runs on the JavaFX Application Thread with {@link #clock},
-     * {@link #simulator}, {@link #physics}, {@link #faces}, {@link #pulses}, {@link #tray}, and {@link #stage}
-     * already initialized.
+     * {@link #simulator}, {@link #physics}, {@link #faces}, {@link #pulses}, {@link #tray}, {@link #sound}, and
+     * {@link #stage} already initialized.
      *
      * @param opener the opener to configure
      * @throws Exception if configuring the session fails
@@ -193,12 +196,13 @@ abstract class HeadlessUiTest {
         Generators generators = new Generators(faces, new SplittableRandom(7), new SplittableRandom(9));
         onFx(() -> {
             tray = new StandInTray(clock);
+            sound = new FakeSoundOutput();
             stage = new Stage();
             RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physicsJobs())
                     .adapters(a -> a.withPulses(pulses)
                             .withGenerators(generators)
                             .withWallClock(wallClock)
-                            .withAudio(SilentAudioSink::open));
+                            .withSound(sound::start));
             configureSession(opener);
             session = opener.open();
             // Tests read the Roll's state as it is published, not by asking the controller.
@@ -350,24 +354,6 @@ abstract class HeadlessUiTest {
     /** Flushes queued persistence writes to disk via {@link RollSession#probe()}. */
     protected final void flushPersistence() {
         session.probe().flushPersistence().run();
-    }
-
-    /**
-     * Returns whether the session's sound output is currently muted via {@link RollSession#probe()}.
-     *
-     * @return {@code true} if muted
-     */
-    protected final boolean soundMuted() {
-        return session.probe().soundMuted().getAsBoolean();
-    }
-
-    /**
-     * Returns the session's sound output linear volume (0 to 1) via {@link RollSession#probe()}.
-     *
-     * @return the linear volume
-     */
-    protected final double soundVolume() {
-        return session.probe().soundVolume().getAsDouble();
     }
 
     /**

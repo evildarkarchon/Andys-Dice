@@ -54,7 +54,7 @@ class FirstMotionTest {
             session = RollSession.prepare(stage, dataFolder, clock, glTray, worker::submit)
                     .adapters(a -> a.withPulses(new HandPulses())
                             .withGenerators(generators)
-                            .withAudio(SilentAudioSink::open))
+                            .withSound(FakeSoundOutput::silent))
                     .open();
         });
         // The empty first-run Tray is on screen before anything is timed.

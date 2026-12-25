@@ -3,13 +3,10 @@ package io.github.evildarkarchon.andysdice.app;
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
-import io.github.evildarkarchon.andysdice.sound.AudioSink;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
-import java.util.function.BooleanSupplier;
-import java.util.function.DoubleSupplier;
 import java.util.function.UnaryOperator;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -85,8 +82,8 @@ final class RollSession implements AutoCloseable {
     }
 
     /**
-     * Returns the test probe exposing session views and read-only sound/flush handles without leaking internal
-     * lifecycle owners ({@link Persistence}, {@link SoundOutput}, {@link SettingsStore}, {@link SettingsPane}, or
+     * Returns the test probe exposing session views and a persistence flush handle without leaking internal lifecycle
+     * owners ({@link Persistence}, {@link SoundOutput}, {@link SettingsStore}, {@link SettingsPane}, or
      * {@link FastForward}).
      *
      * @return the session's immutable probe
@@ -296,7 +293,7 @@ final class RollSession implements AutoCloseable {
                 }, Platform::runLater);
 
                 Probe probe = new Probe(notices, entry, history, saved, look, qualityPreset, soundSettings,
-                        persistence::flush, sound::muted, sound::volume);
+                        persistence::flush);
                 return new RollSession(controller, ui, persistence, sound, geometry, probe);
             } catch (Throwable failure) {
                 closeQuietly(persistence, failure);
@@ -316,9 +313,8 @@ final class RollSession implements AutoCloseable {
 
     /**
      * Immutable overrides for real multi-adapter seams ({@link Pulses}, {@link Generators}, wall {@link Clock}, and
-     * sound output via {@link #withAudio(AudioSink.Opener)} or {@link #withSound(Clatter.Starter)}). Single-adapter
-     * internals ({@code Platform::runLater}, {@link BuiltInTrays#defaultTray()}, and {@link Notices}) remain internal
-     * to {@link RollSession}.
+     * sound output via {@link #withSound(Clatter.Starter)}). Single-adapter internals ({@code Platform::runLater},
+     * {@link BuiltInTrays#defaultTray()}, and {@link Notices}) remain internal to {@link RollSession}.
      */
     static final class Adapters {
 
@@ -375,25 +371,7 @@ final class RollSession implements AutoCloseable {
         }
 
         /**
-         * Returns a copy starting the real {@link SoundOutput} over the given {@link AudioSink.Opener}.
-         *
-         * <p>Replaces the same sound-starter slot as {@link #withSound(Clatter.Starter)}; whichever is called later
-         * wins.
-         *
-         * @param opener opens the audio sink
-         * @return an updated immutable {@link Adapters}
-         * @throws NullPointerException if {@code opener} is null
-         */
-        Adapters withAudio(AudioSink.Opener opener) {
-            Objects.requireNonNull(opener, "opener");
-            return withSound((clock, random, listener) -> SoundOutput.start(clock, random, opener, listener));
-        }
-
-        /**
          * Returns a copy starting sound through the given {@link Clatter.Starter}.
-         *
-         * <p>Replaces the same sound-starter slot as {@link #withAudio(AudioSink.Opener)}; whichever is called later
-         * wins.
          *
          * @param starter starts the {@link SoundOutput}
          * @return an updated immutable {@link Adapters}
@@ -421,9 +399,8 @@ final class RollSession implements AutoCloseable {
     }
 
     /**
-     * Test probe exposing session components and read-only sound/persistence handles while hiding internal lifecycle
-     * owners ({@link Persistence}, {@link SoundOutput}, {@link SettingsStore}, {@link SettingsPane}, and
-     * {@link FastForward}).
+     * Test probe exposing session components and a persistence flush handle while hiding internal lifecycle owners
+     * ({@link Persistence}, {@link SoundOutput}, {@link SettingsStore}, {@link SettingsPane}, and {@link FastForward}).
      *
      * @param notices the session's Notice service
      * @param entry the Roll Expression entry wiring
@@ -433,8 +410,6 @@ final class RollSession implements AutoCloseable {
      * @param qualityPreset the installed Quality Preset chooser
      * @param soundSettings the installed Sound settings section
      * @param flushPersistence flushes queued persistence writes to disk
-     * @param soundMuted reports whether the sound output is currently muted
-     * @param soundVolume reports the sound output's current linear volume (0 to 1)
      */
     record Probe(
             Notices notices,
@@ -444,9 +419,7 @@ final class RollSession implements AutoCloseable {
             LookTab look,
             QualityPresetChooser qualityPreset,
             SoundSettings soundSettings,
-            Runnable flushPersistence,
-            BooleanSupplier soundMuted,
-            DoubleSupplier soundVolume) {
+            Runnable flushPersistence) {
 
         /** Checks every component is non-null. */
         Probe {
@@ -458,8 +431,6 @@ final class RollSession implements AutoCloseable {
             Objects.requireNonNull(qualityPreset, "qualityPreset");
             Objects.requireNonNull(soundSettings, "soundSettings");
             Objects.requireNonNull(flushPersistence, "flushPersistence");
-            Objects.requireNonNull(soundMuted, "soundMuted");
-            Objects.requireNonNull(soundVolume, "soundVolume");
         }
     }
 }
