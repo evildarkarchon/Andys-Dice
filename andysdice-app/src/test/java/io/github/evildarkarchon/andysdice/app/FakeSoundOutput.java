@@ -2,7 +2,6 @@ package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.sound.ScreenProjection;
-import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
 import java.util.ArrayList;
@@ -54,19 +53,17 @@ final class FakeSoundOutput implements SoundOutput {
     }
 
     /**
-     * Fires the captured {@link SoundOutput.Listener#unavailable(SinkException)} callback on the calling thread,
+     * Fires the captured {@link SoundOutput.Listener#unavailable()} callback on the calling thread,
      * letting tests simulate a missing audio device from off the JavaFX Application Thread as the audio thread does.
      *
-     * @param cause why the device could not be opened
      * @throws IllegalStateException if this output has not yet been bound via {@link #start}
      */
-    void triggerUnavailable(SinkException cause) {
-        Objects.requireNonNull(cause, "cause");
+    void triggerUnavailable() {
         SoundOutput.Listener listener = unavailable;
         if (listener == null) {
             throw new IllegalStateException("FakeSoundOutput has not been started");
         }
-        listener.unavailable(cause);
+        listener.unavailable();
     }
 
     @Override

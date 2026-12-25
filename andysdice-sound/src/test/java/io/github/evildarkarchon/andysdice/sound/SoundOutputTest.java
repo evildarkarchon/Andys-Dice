@@ -35,7 +35,7 @@ class SoundOutputTest {
     /** Real time as the audio thread sees it: each block written moves it on 10 ms, as a device would. */
     private final AtomicLong now = new AtomicLong();
     private final FakeOpener opener = new FakeOpener(() -> now.addAndGet(10 * MS));
-    private final List<SinkException> unavailable = new CopyOnWriteArrayList<>();
+    private final AtomicInteger unavailable = new AtomicInteger();
     private SoundOutput output;
 
     /** A sink that keeps every block, queues nothing, runs a pacing action per write, and can be told to fail. */
@@ -101,8 +101,8 @@ class SoundOutputTest {
 
     private SoundOutput start(Callable<SampleBank> bank) {
         PlaybackClock clock = new PlaybackClock();
-        output = AudioOutput.start(bank, new SplittableRandom(3), clock, opener, unavailable::add, now::get,
-                AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
+        output = AudioOutput.start(bank, new SplittableRandom(3), clock, opener, unavailable::incrementAndGet,
+                now::get, AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
         return output;
     }
 
@@ -143,7 +143,7 @@ class SoundOutputTest {
         await(() -> opener.sinks.size() == 1 && opener.sinks.getFirst().closed);
         assertThat(loadedOn.get()).isEqualTo(AudioOutput.THREAD_NAME);
         assertThat(opener.sinks.getFirst().blocks).as("the probe plays nothing").isEmpty();
-        assertThat(unavailable).isEmpty();
+        assertThat(unavailable).hasValue(0);
     }
 
     @Test
@@ -177,17 +177,17 @@ class SoundOutputTest {
     void noDeviceMeansSilenceAndIsTriedAgainAtEachThrow() throws Exception {
         opener.noDevice = true;
         start();
-        await(() -> unavailable.size() == 1);
+        await(() -> unavailable.get() == 1);
 
         output.play(List.of(clatter()));
-        await(() -> unavailable.size() == 2);
+        await(() -> unavailable.get() == 2);
         opener.noDevice = false;
         output.play(List.of(clatter()));
 
         await(() -> opener.sinks.size() == 1 && opener.sinks.getFirst().closed);
         assertThat(opener.attempts.get()).isEqualTo(3);
         assertThat(opener.sinks.getFirst().heardSomething()).as("the device that came back plays").isTrue();
-        assertThat(unavailable).hasSize(2);
+        assertThat(unavailable).hasValue(2);
     }
 
     @Test
@@ -202,7 +202,7 @@ class SoundOutputTest {
 
         await(() -> opener.sinks.size() == 3 && opener.sinks.get(2).closed);
         assertThat(opener.sinks.get(2).heardSomething()).isTrue();
-        assertThat(unavailable).as("a lost device is retried silently").isEmpty();
+        assertThat(unavailable).as("a lost device is retried silently").hasValue(0);
     }
 
     @Test
@@ -277,7 +277,7 @@ class SoundOutputTest {
         PlaybackClock clock = new PlaybackClock();
         AtomicInteger nanoReads = new AtomicInteger();
         output = AudioOutput.start(() -> Synthetic.bankOf(Synthetic.constant(0.5f, 480)), new SplittableRandom(3),
-                clock, opener, unavailable::add, () -> {
+                clock, opener, unavailable::incrementAndGet, () -> {
                     nanoReads.incrementAndGet();
                     return now.get();
                 }, AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
@@ -302,12 +302,12 @@ class SoundOutputTest {
     }
 
     @Test
-    void publicStartLoadsBuiltInBankAndPlaysThroughAnInjectedOpener() throws Exception {
-        // Real System.nanoTime drives the public factory, so pace writes lightly like a real sink.
+    void openerStartLoadsBuiltInBankAndPlaysThroughAnInjectedOpener() throws Exception {
+        // Real System.nanoTime drives the opener factory, so pace writes lightly like a real sink.
         FakeOpener pacedOpener = new FakeOpener(() -> LockSupport.parkNanos(2 * MS));
 
         PlaybackClock clock = new PlaybackClock();
-        output = SoundOutput.start(clock, new SplittableRandom(3), pacedOpener, unavailable::add);
+        output = AudioOutput.start(clock, new SplittableRandom(3), pacedOpener, unavailable::incrementAndGet);
         assertThat(output.volume()).isEqualTo(SoundOutput.DEFAULT_VOLUME);
         assertThat(output.muted()).isFalse();
 
@@ -320,7 +320,7 @@ class SoundOutputTest {
 
         await(() -> pacedOpener.sinks.size() == 2 && pacedOpener.sinks.get(1).closed);
         assertThat(pacedOpener.sinks.get(1).heardSomething()).as("built-in sample bank rendered audible sound").isTrue();
-        assertThat(unavailable).isEmpty();
+        assertThat(unavailable).hasValue(0);
     }
 
     @Test
@@ -334,8 +334,8 @@ class SoundOutputTest {
             }
         };
         output = AudioOutput.start(() -> Synthetic.bankOf(Synthetic.constant(0.5f, 480)), new SplittableRandom(3),
-                clock, opener, unavailable::add, now::get, AudioOutput.DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS,
-                observer);
+                clock, opener, unavailable::incrementAndGet, now::get, AudioOutput.DEFAULT_AUDIO_DELAY,
+                MixerTunables.DEFAULTS, observer);
         await(() -> opener.sinks.size() == 1 && opener.sinks.getFirst().closed);
 
         Tray greenFelt = BuiltInTrays.find("01-green-felt").orElseThrow();

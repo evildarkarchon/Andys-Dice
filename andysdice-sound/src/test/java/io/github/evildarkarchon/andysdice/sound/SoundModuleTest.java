@@ -3,6 +3,7 @@ package io.github.evildarkarchon.andysdice.sound;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import java.lang.foreign.MemorySegment;
 import java.lang.module.ModuleDescriptor;
 import java.lang.reflect.Method;
@@ -10,7 +11,9 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -46,7 +49,7 @@ class SoundModuleTest {
     }
 
     @Test
-    void exportsOnlyTheSixPublicTypes() throws Exception {
+    void exportsOnlyTheThreePublicTypes() throws Exception {
         Path classesRoot = Path.of(SoundOutput.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         Path packageDir = classesRoot.resolve("io/github/evildarkarchon/andysdice/sound");
         List<Class<?>> publicTypes = new ArrayList<>();
@@ -67,18 +70,34 @@ class SoundModuleTest {
         assertThat(publicTypes).containsExactlyInAnyOrder(
                 SoundOutput.class,
                 SoundThrow.class,
-                ScreenProjection.class,
-                AudioSink.class,
-                SinkException.class,
-                MixFormat.class);
+                ScreenProjection.class);
     }
 
     @Test
-    void soundOutputExposesOnlyTheDefaultAndOpenerStartFactories() {
-        List<Integer> startArities = java.util.Arrays.stream(SoundOutput.class.getDeclaredMethods())
-                .filter(method -> method.getName().equals("start"))
-                .map(Method::getParameterCount)
+    void soundOutputExposesOnlyItsEightPublicMethods() {
+        List<Method> publicMethods = Arrays.stream(SoundOutput.class.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()) && !method.isSynthetic())
                 .toList();
-        assertThat(startArities).containsExactlyInAnyOrder(3, 4);
+        assertThat(publicMethods)
+                .extracting(Method::getName)
+                .containsExactlyInAnyOrder("start", "play", "setVolume", "volume", "setMuted", "muted",
+                        "setProjection", "close");
+        Method start = publicMethods.stream()
+                .filter(method -> method.getName().equals("start"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(start.getParameterTypes())
+                .containsExactly(PlaybackClock.class, RandomGenerator.class, SoundOutput.Listener.class);
+    }
+
+    @Test
+    void soundOutputListenerExposesOnlyZeroArgumentUnavailable() {
+        List<Method> publicMethods = Arrays.stream(SoundOutput.Listener.class.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()) && !method.isSynthetic())
+                .toList();
+        assertThat(publicMethods)
+                .extracting(Method::getName)
+                .containsExactly("unavailable");
+        assertThat(publicMethods.getFirst().getParameterTypes()).isEmpty();
     }
 }

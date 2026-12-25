@@ -71,6 +71,22 @@ final class AudioOutput implements SoundOutput {
     }
 
     /**
+     * Starts an audio output with a supplied sink opener, following {@code clock} on real time with the built-in
+     * sample bank, the default A/V offset and the default shaping tunables. Call on the playback clock's thread.
+     *
+     * @param clock the playback clock to follow
+     * @param soundRandom the sound generator: every variation choice draws from it and nothing else does
+     * @param opener opens a sink on the audio device
+     * @param listener told when no device can be opened
+     * @return the running output
+     */
+    static AudioOutput start(PlaybackClock clock, RandomGenerator soundRandom, AudioSink.Opener opener,
+            Listener listener) {
+        return start(SampleBank::builtIn, soundRandom, clock, opener, listener, System::nanoTime,
+                DEFAULT_AUDIO_DELAY, MixerTunables.DEFAULTS, ImpactObserver.NONE);
+    }
+
+    /**
      * Starts an audio output following {@code clock} on {@code nanoTime}, creating the {@link ClockFollower}
      * synchronously on the calling thread over the same {@code nanoTime} source that drives {@link #writeNext}.
      *
@@ -284,7 +300,7 @@ final class AudioOutput implements SoundOutput {
             } else {
                 LOG.log(Level.DEBUG, "Sound: still no audio device", e);
             }
-            listener.unavailable(e);
+            listener.unavailable();
             return null;
         }
     }
