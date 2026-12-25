@@ -6,7 +6,6 @@ import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.Camera;
-import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
 import java.nio.charset.StandardCharsets;
@@ -26,22 +25,9 @@ import org.junit.jupiter.api.Test;
  */
 class ClatterTest extends HeadlessUiTest {
 
-    private FakeSoundOutput sound;
-    private SoundOutput.Listener unavailableListener;
-
     @Override
     protected boolean autoOpen() {
         return false;
-    }
-
-    @Override
-    protected void configureSession(RollSession.Opener sessionOpener) {
-        sound = new FakeSoundOutput();
-        unavailableListener = null;
-        sessionOpener.adapters(a -> a.withSound((playbackClock, soundVariation, listener) -> {
-            unavailableListener = listener;
-            return sound;
-        }));
     }
 
     @Test
@@ -167,12 +153,11 @@ class ClatterTest extends HeadlessUiTest {
     void repeatedUnavailableCallbacksPostOneNoticeWhileRollsStillComplete() throws Exception {
         openApp();
         simulator.clatter = true;
-        assertThat(unavailableListener).isNotNull();
 
         // Fire from the test thread (off the FX thread, as the audio thread does) multiple times.
-        unavailableListener.unavailable(new SinkException("no device at start-up", null));
-        unavailableListener.unavailable(new SinkException("no device on first throw", null));
-        unavailableListener.unavailable(new SinkException("no device on second throw", null));
+        sound.triggerUnavailable();
+        sound.triggerUnavailable();
+        sound.triggerUnavailable();
 
         roll("1d6");
         playToRest();
@@ -217,8 +202,6 @@ class ClatterTest extends HeadlessUiTest {
         assertThat(fromFx(() -> soundSettings().volumeText().getText())).isEqualTo("70%");
         assertThat(sound.muted()).isFalse();
         assertThat(sound.volume()).isEqualTo(SoundOutput.DEFAULT_VOLUME);
-        assertThat(soundMuted()).isFalse();
-        assertThat(soundVolume()).isEqualTo(SoundOutput.DEFAULT_VOLUME);
     }
 
     @Test
@@ -245,8 +228,6 @@ class ClatterTest extends HeadlessUiTest {
         assertThat(fromFx(() -> soundSettings().volumeText().getText())).isEqualTo("60%");
         assertThat(sound.muted()).isTrue();
         assertThat(sound.volume()).isEqualTo(0.6);
-        assertThat(soundMuted()).isTrue();
-        assertThat(soundVolume()).isEqualTo(0.6);
         flushPersistence();
         List<String> file = Files.readAllLines(dataFolder.resolve(Settings.FILE.name()), StandardCharsets.UTF_8);
         assertThat(file).contains("sound.muted=true", "sound.volume=60");
@@ -263,8 +244,6 @@ class ClatterTest extends HeadlessUiTest {
         assertThat(fromFx(() -> soundSettings().volume().getValue())).isEqualTo(35);
         assertThat(sound.muted()).isTrue();
         assertThat(sound.volume()).isEqualTo(0.35);
-        assertThat(soundMuted()).isTrue();
-        assertThat(soundVolume()).isEqualTo(0.35);
     }
 
     @Test

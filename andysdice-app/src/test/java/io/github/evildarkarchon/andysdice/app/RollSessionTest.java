@@ -10,8 +10,8 @@ import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.render.Look;
 import io.github.evildarkarchon.andysdice.render.QualityPreset;
-import io.github.evildarkarchon.andysdice.sound.AudioSink;
-import io.github.evildarkarchon.andysdice.sound.MixFormat;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,9 +22,7 @@ import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -74,15 +72,6 @@ class RollSessionTest {
     }
 
     @Test
-    void silentAudioSinkAcceptsBlocksSilentlyAndClosesIdempotently() throws Exception {
-        AudioSink sink = SilentAudioSink.open();
-        assertThat(sink.queuedFrames()).isZero();
-        sink.write(new short[MixFormat.BLOCK_SAMPLES]);
-        sink.close();
-        sink.close();
-    }
-
-    @Test
     void prepareOpensFullRollUiWithQualityPresetAboveSoundAndInitialLookBeforeWindowOpens() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         ScriptedSimulator simulator = new ScriptedSimulator();
@@ -90,6 +79,7 @@ class RollSessionTest {
         physics.setHolding(false);
         Generators generators = Generators.seededFrom(new SplittableRandom(42));
         SettableClock wallClock = new SettableClock(WALL_START, ZoneOffset.UTC);
+        FakeSoundOutput sound = new FakeSoundOutput();
 
         AtomicBoolean stageShowingWhenLookApplied = new AtomicBoolean(true);
         AtomicBoolean attachSessionCalled = new AtomicBoolean();
@@ -123,7 +113,7 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(generators)
                         .withWallClock(wallClock)
-                        .withAudio(SilentAudioSink::open))
+                        .withSound(sound::start))
                 .open());
         onFx(() -> {});
 
@@ -143,8 +133,8 @@ class RollSessionTest {
         assertThat(probe.qualityPreset()).isNotNull();
         assertThat(probe.soundSettings()).isNotNull();
         assertThat(probe.flushPersistence()).isNotNull();
-        assertThat(probe.soundMuted().getAsBoolean()).isFalse();
-        assertThat(probe.soundVolume().getAsDouble()).isEqualTo(0.7);
+        assertThat(sound.muted()).isFalse();
+        assertThat(sound.volume()).isEqualTo(0.7);
         assertThat(fromFx(() -> List.copyOf(probe.notices().all()))).isEmpty();
 
         assertThat(fromFx(() -> HeadlessUiTest.settingsHeadings(session.ui())))
@@ -186,16 +176,12 @@ class RollSessionTest {
         assertThatThrownBy(() -> live.withPulses(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> live.withGenerators(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> live.withWallClock(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> live.withAudio(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> live.withSound(null)).isInstanceOf(NullPointerException.class);
 
-        RollSession.Adapters customized = live
-                .withPulses(new HandPulses())
-                .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
-                .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                .withAudio(SilentAudioSink::open);
-        assertThat(customized).isNotSameAs(live);
-        assertThat(live.withSound((clock, random, listener) -> new FakeSoundOutput())).isNotSameAs(live);
+        assertThat(live.withPulses(new HandPulses())).isNotSameAs(live);
+        assertThat(live.withGenerators(Generators.seededFrom(new SplittableRandom(1)))).isNotSameAs(live);
+        assertThat(live.withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))).isNotSameAs(live);
+        assertThat(live.withSound(FakeSoundOutput::silent)).isNotSameAs(live);
     }
 
     @Test
@@ -208,7 +194,7 @@ class RollSessionTest {
         faces.then(5);
         Generators generators = new Generators(faces, new SplittableRandom(7), new SplittableRandom(9));
         SettableClock wallClock = new SettableClock(WALL_START, ZoneOffset.UTC);
-        AtomicInteger firstAudioOpens = new AtomicInteger();
+        AtomicInteger firstSoundStarts = new AtomicInteger();
         AtomicInteger secondSoundStarts = new AtomicInteger();
 
         stage = fromFx(Stage::new);
@@ -218,9 +204,9 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(generators)
                         .withWallClock(wallClock)
-                        .withAudio(() -> {
-                            firstAudioOpens.incrementAndGet();
-                            return SilentAudioSink.open();
+                        .withSound((c, r, l) -> {
+                            firstSoundStarts.incrementAndGet();
+                            return new FakeSoundOutput();
                         }))
                 .adapters(a -> a.withSound((c, r, l) -> {
                     secondSoundStarts.incrementAndGet();
@@ -229,7 +215,7 @@ class RollSessionTest {
                 .open());
 
         assertThat(secondSoundStarts.get()).isEqualTo(1);
-        assertThat(firstAudioOpens.get()).as("second adapters() sound override replaced the first audio opener")
+        assertThat(firstSoundStarts.get()).as("second adapters() sound override replaced the first")
                 .isZero();
 
         // First adapters() overrides (generators and wallClock) remained intact after the second call.
@@ -244,34 +230,6 @@ class RollSessionTest {
     }
 
     @Test
-    void withAudioReplacesAnEarlierWithSoundOverride() throws Exception {
-        PlaybackClock clock = new PlaybackClock();
-        HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
-        AtomicInteger firstSoundStarts = new AtomicInteger();
-        AtomicInteger secondAudioOpens = new AtomicInteger();
-
-        stage = fromFx(Stage::new);
-        StandInTray tray = fromFx(() -> new StandInTray(clock));
-
-        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, physics)
-                .adapters(a -> a.withPulses(new HandPulses())
-                        .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
-                        .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withSound((c, r, l) -> {
-                            firstSoundStarts.incrementAndGet();
-                            return new FakeSoundOutput();
-                        }))
-                .adapters(a -> a.withAudio(() -> {
-                    secondAudioOpens.incrementAndGet();
-                    return SilentAudioSink.open();
-                }))
-                .open());
-
-        assertThat(await(() -> secondAudioOpens.get() >= 1, Duration.ofSeconds(10))).isTrue();
-        assertThat(firstSoundStarts.get()).as("withAudio replaced the earlier withSound override").isZero();
-    }
-
-    @Test
     void doubleOpenOnOpenerThrowsIllegalStateException() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
@@ -282,7 +240,7 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open));
+                        .withSound(FakeSoundOutput::silent));
 
         session = fromFx(opener::open);
 
@@ -373,7 +331,7 @@ class RollSessionTest {
             return opener.adapters(a -> a.withPulses(new HandPulses())
                             .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
                             .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                            .withAudio(SilentAudioSink::open))
+                            .withSound(FakeSoundOutput::silent))
                     .open();
         });
     }
@@ -460,8 +418,14 @@ class RollSessionTest {
         ScriptedRandom faces = new ScriptedRandom().orElse(new SplittableRandom(1));
         faces.then(4);
         Generators generators = new Generators(faces, new SplittableRandom(7), new SplittableRandom(9));
-        CountDownLatch audioProbed = new CountDownLatch(1);
-        AtomicBoolean probedSinkClosed = new AtomicBoolean();
+        AtomicReference<String> settingsWhenSoundClosed = new AtomicReference<>();
+        AtomicReference<String> historyWhenSoundClosed = new AtomicReference<>();
+        AtomicBoolean writerAliveWhenSoundClosed = new AtomicBoolean(true);
+        FakeSoundOutput sound = new FakeSoundOutput().onClose(() -> {
+            settingsWhenSoundClosed.set(readIfExists(dataFolder.resolve(Settings.FILE_NAME)));
+            historyWhenSoundClosed.set(readIfExists(dataFolder.resolve(RollHistory.FILE_NAME)));
+            writerAliveWhenSoundClosed.set(hasAliveThread(Persistence.WRITER_THREAD_NAME));
+        });
 
         stage = fromFx(Stage::new);
         StandInTray tray = fromFx(() -> new StandInTray(clock));
@@ -469,27 +433,11 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(generators)
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(() -> {
-                            audioProbed.countDown();
-                            return new AudioSink() {
-                                @Override
-                                public int queuedFrames() {
-                                    return 0;
-                                }
-
-                                @Override
-                                public void write(short[] block) {}
-
-                                @Override
-                                public void close() {
-                                    probedSinkClosed.set(true);
-                                }
-                            };
-                        }))
+                        .withSound(sound::start))
                 .open());
 
-        assertThat(audioProbed.await(10, TimeUnit.SECONDS)).isTrue();
         assertThat(Files.exists(dataFolder.resolve(Settings.FILE_NAME))).isFalse();
+        assertThat(sound.closed()).isFalse();
 
         // Roll so HistoryTab queues a write to persistence, then close session BEFORE closing stage.
         onFx(() -> session.controller().roll(RollExpressions.valid("1d6")));
@@ -498,25 +446,35 @@ class RollSessionTest {
 
         onFx(session::close);
 
-        // Caller-owned Stage stays open; geometry, persistence, and sound all shut down cleanly.
+        // Caller-owned Stage stays open; geometry and persistence finished before sound closed.
         assertThat(fromFx(stage::isShowing)).as("close() never closes caller-owned Stage").isTrue();
-        String settingsText = Files.readString(dataFolder.resolve(Settings.FILE_NAME), StandardCharsets.UTF_8);
-        assertThat(settingsText).contains(WindowGeometry.BOUNDS_KEY + "=").contains(WindowGeometry.MAXIMISED_KEY + "=false");
-        String historyText = Files.readString(dataFolder.resolve(RollHistory.FILE_NAME), StandardCharsets.UTF_8);
-        assertThat(historyText).contains("1d6\t\t4");
-        assertThat(probedSinkClosed.get()).isTrue();
+        assertThat(sound.closed()).isTrue();
+        assertThat(sound.closes()).isEqualTo(1);
+        assertThat(settingsWhenSoundClosed.get())
+                .as("window geometry saved and flushed before sound closes")
+                .isNotNull()
+                .contains(WindowGeometry.BOUNDS_KEY + "=")
+                .contains(WindowGeometry.MAXIMISED_KEY + "=false");
+        assertThat(historyWhenSoundClosed.get())
+                .as("Roll History flushed before sound closes")
+                .isNotNull()
+                .contains("1d6\t\t4");
+        assertThat(writerAliveWhenSoundClosed.get())
+                .as("persistence writer stopped before sound closes")
+                .isFalse();
         assertThat(hasAliveThread(Persistence.WRITER_THREAD_NAME)).isFalse();
-        assertThat(hasAliveThread("andysdice-audio")).isFalse();
 
         // Calling close() a second time is safe and idempotent.
         onFx(session::close);
         assertThat(fromFx(stage::isShowing)).isTrue();
+        assertThat(sound.closes()).as("a second close() does not close sound again").isEqualTo(1);
     }
 
     @Test
     void partialOpenRollbackClosesPersistenceWhenOpenFailsBeforeSoundStarts() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
+        AtomicInteger soundStarts = new AtomicInteger();
         stage = fromFx(Stage::new);
         StandInTray baseTray = fromFx(() -> new StandInTray(clock));
         TraySurface failingTray = new DelegatingTray(baseTray) {
@@ -530,13 +488,16 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open));
+                        .withSound((c, r, l) -> {
+                            soundStarts.incrementAndGet();
+                            return new FakeSoundOutput();
+                        }));
 
         assertThatThrownBy(() -> onFx(opener::open))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("attachSession failed");
+        assertThat(soundStarts.get()).as("sound starter was never invoked before attachSession failed").isZero();
         assertThat(hasAliveThread(Persistence.WRITER_THREAD_NAME)).isFalse();
-        assertThat(hasAliveThread("andysdice-audio")).isFalse();
         assertThatThrownBy(() -> onFx(opener::open)).isInstanceOf(IllegalStateException.class);
     }
 
@@ -544,19 +505,12 @@ class RollSessionTest {
     void partialOpenRollbackClosesPersistenceAndSoundWhenOpenFailsAfterSoundStarts() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
-        CountDownLatch audioStarted = new CountDownLatch(1);
-        AtomicBoolean sinkClosed = new AtomicBoolean();
+        FakeSoundOutput sound = new FakeSoundOutput();
         stage = fromFx(Stage::new);
         StandInTray baseTray = fromFx(() -> new StandInTray(clock));
         TraySurface failingTray = new DelegatingTray(baseTray) {
             @Override
             public void panTo(Consumer<? super CameraPanning> listener) {
-                try {
-                    assertThat(audioStarted.await(10, TimeUnit.SECONDS)).isTrue();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(e);
-                }
                 throw new IllegalStateException("panTo failed");
             }
         };
@@ -565,31 +519,25 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(() -> {
-                            audioStarted.countDown();
-                            return new AudioSink() {
-                                @Override
-                                public int queuedFrames() {
-                                    return 0;
-                                }
-
-                                @Override
-                                public void write(short[] block) {}
-
-                                @Override
-                                public void close() {
-                                    sinkClosed.set(true);
-                                }
-                            };
-                        }));
+                        .withSound(sound::start));
 
         assertThatThrownBy(() -> onFx(opener::open))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("panTo failed");
-        assertThat(sinkClosed.get()).isTrue();
+        assertThat(sound.closed()).isTrue();
         assertThat(hasAliveThread(Persistence.WRITER_THREAD_NAME)).isFalse();
-        assertThat(hasAliveThread("andysdice-audio")).isFalse();
         assertThatThrownBy(() -> onFx(opener::open)).isInstanceOf(IllegalStateException.class);
+    }
+
+    private static String readIfExists(Path file) {
+        if (!Files.exists(file)) {
+            return null;
+        }
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static boolean hasAliveThread(String name) {
@@ -614,7 +562,7 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open))
+                        .withSound(FakeSoundOutput::silent))
                 .open());
         // Persistence's set-aside Notice posts via Platform.runLater from the writer thread.
         onFx(() -> {});
@@ -647,7 +595,7 @@ class RollSessionTest {
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(generators)
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open))
+                        .withSound(FakeSoundOutput::silent))
                 .open());
 
         // Player File loaded from dataFolder appears in Look tab.
@@ -674,7 +622,8 @@ class RollSessionTest {
     }
 
     @Test
-    void resultStripLeadsHistoryTabAndAttachSessionWiresRestingAndNoticesAndProbeTracksLiveState() throws Exception {
+    void resultStripLeadsHistoryTabAttachSessionWiresRestingAndNoticesSoundControlsUpdateSoundOutputAndProbeFlushesPersistence()
+            throws Exception {
         PlaybackClock clock = new PlaybackClock();
         ScriptedSimulator simulator = new ScriptedSimulator();
         HeldPhysics physics = new HeldPhysics(simulator);
@@ -696,11 +645,12 @@ class RollSessionTest {
             }
         };
 
+        FakeSoundOutput sound = new FakeSoundOutput();
         session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, spyTray, physics)
                 .adapters(a -> a.withPulses(new HandPulses())
                         .withGenerators(generators)
                         .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open))
+                        .withSound(sound::start))
                 .open());
 
         // Observe result-strip text at the exact moment HistoryTab receives the revealed Roll.
@@ -731,13 +681,13 @@ class RollSessionTest {
                 .containsExactly("Slow GPU");
         assertThat(fromFx(() -> session.ui().bell().getText())).isEqualTo("1");
 
-        // Probe reflects live sound controls and flushes persistence while open.
+        // Live sound controls update the SoundOutput directly and probe flushes persistence while open.
         onFx(() -> {
             session.probe().soundSettings().mute().fire();
             session.probe().soundSettings().volume().setValue(40);
         });
-        assertThat(session.probe().soundMuted().getAsBoolean()).isTrue();
-        assertThat(session.probe().soundVolume().getAsDouble()).isEqualTo(0.4);
+        assertThat(sound.muted()).isTrue();
+        assertThat(sound.volume()).isEqualTo(0.4);
         session.probe().flushPersistence().run();
         assertThat(Files.readString(dataFolder.resolve(Settings.FILE_NAME), StandardCharsets.UTF_8))
                 .contains("sound.muted=true", "sound.volume=40");

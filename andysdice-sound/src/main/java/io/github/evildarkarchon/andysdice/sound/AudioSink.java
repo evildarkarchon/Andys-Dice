@@ -7,7 +7,7 @@ package io.github.evildarkarchon.andysdice.sound;
  *
  * <p>A sink is used by the audio thread only.
  */
-public interface AudioSink extends AutoCloseable {
+interface AudioSink extends AutoCloseable {
 
     /**
      * Opens a sink on the audio device. {@link SoundOutput} opens one for each Throw it plays, on the audio

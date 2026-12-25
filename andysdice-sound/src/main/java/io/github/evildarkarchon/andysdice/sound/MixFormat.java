@@ -6,22 +6,22 @@ import javax.sound.sampled.AudioFormat;
  * The one format the mixer renders and the sink plays (ADR-0012 "Output", ADR-0014): 48 kHz, stereo,
  * signed 16-bit little-endian PCM, in blocks of 480 frames (10 ms).
  */
-public final class MixFormat {
+final class MixFormat {
 
     /** Frames per second. */
-    public static final int SAMPLE_RATE = 48_000;
+    static final int SAMPLE_RATE = 48_000;
 
     /** Channels per frame: left, then right. */
-    public static final int CHANNELS = 2;
+    static final int CHANNELS = 2;
 
     /** Frames per rendered block: 10 ms (ADR-0014; a tunable, not a contract). */
-    public static final int BLOCK_FRAMES = 480;
+    static final int BLOCK_FRAMES = 480;
 
     /** Samples per rendered block, both channels interleaved. */
-    public static final int BLOCK_SAMPLES = BLOCK_FRAMES * CHANNELS;
+    static final int BLOCK_SAMPLES = BLOCK_FRAMES * CHANNELS;
 
     /** Bytes per frame: two channels of 16 bits. */
-    public static final int BYTES_PER_FRAME = CHANNELS * 2;
+    static final int BYTES_PER_FRAME = CHANNELS * 2;
 
     private MixFormat() {
     }

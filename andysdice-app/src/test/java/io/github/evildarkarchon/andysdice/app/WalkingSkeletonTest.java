@@ -69,7 +69,7 @@ class WalkingSkeletonTest {
                 sessionRef.set(RollSession.prepare(startedStage, dataFolder, clock, startedTray, worker::submit)
                         .adapters(a -> a.withPulses(pulses)
                                 .withGenerators(generators)
-                                .withAudio(SilentAudioSink::open))
+                                .withSound(FakeSoundOutput::silent))
                         .open());
             });
             GlTray glTray = glTrayRef.get();

@@ -65,7 +65,7 @@ final class Clatter {
         Objects.requireNonNull(notices, "notices");
         AtomicBoolean noticed = new AtomicBoolean();
         // The output tells this on every failed try (at start-up and at each Throw); the Player hears of it once.
-        SoundOutput.Listener unavailable = cause -> {
+        SoundOutput.Listener unavailable = () -> {
             if (noticed.compareAndSet(false, true)) {
                 notices.post(NO_DEVICE_TITLE, NO_DEVICE_DETAIL);
             }

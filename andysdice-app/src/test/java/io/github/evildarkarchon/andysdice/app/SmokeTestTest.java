@@ -123,7 +123,7 @@ class SmokeTestTest {
             RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physics)
                     .adapters(a -> a.withPulses(new HandPulses())
                             .withGenerators(Generators.seededFrom(new SplittableRandom(7)))
-                            .withAudio(SilentAudioSink::open));
+                            .withSound(FakeSoundOutput::silent));
             configure.accept(opener);
             return opener.open();
         });

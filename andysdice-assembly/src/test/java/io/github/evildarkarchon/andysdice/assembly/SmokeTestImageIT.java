@@ -66,6 +66,17 @@ class SmokeTestImageIT {
         assertThat(log).containsPattern("Window shown \\d+ ms after launch");
     }
 
+    /**
+     * ADR-0012's live audio probe: the built image starts {@code SoundOutput} through {@code Adapters.LIVE}, loads
+     * the built-in sample bank, and logs whether an audio device could be opened.
+     */
+    @Test
+    void logsTheAudioProbeOutcome() throws IOException {
+        assertThat(run.log()).as(run.describe()).satisfiesAnyOf(
+                log -> assertThat(log).contains("Sound: the audio device opened"),
+                log -> assertThat(log).contains("Sound: no audio device could be opened; playing silently"));
+    }
+
     /** LWJGL loads its own natives from app\natives through org.lwjgl.librarypath, extracting nothing. */
     @Test
     void lwjglLoadsItsNativesFromAppNatives() throws IOException {
