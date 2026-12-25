@@ -14,7 +14,11 @@ import java.util.Optional;
  */
 sealed interface RollStatus {
 
-    /** The text the result strip shows for this status. */
+    /**
+     * Returns the text the result strip shows for this status.
+     *
+     * @return the result-strip text
+     */
     String text();
 
     /** Nothing has been rolled yet: the first-run Tray is empty (spec §3.2 "First run"). */
@@ -35,7 +39,11 @@ sealed interface RollStatus {
      */
     sealed interface UnderWay extends RollStatus permits PreSimulating, Playing {
 
-        /** @return what is being rolled */
+        /**
+         * Returns the Roll Expression under way.
+         *
+         * @return what is being rolled
+         */
         RollExpression expression();
     }
 
@@ -112,48 +120,26 @@ sealed interface RollStatus {
     }
 
     /**
-     * A Failed Roll: its Dice wouldn't settle, it needed too many rerolls, or the physics worker failed. Nothing
-     * moved, no result is shown and the Tray keeps its previous Dice (spec §3.1).
+     * A Failed Roll: its Dice wouldn't settle or it needed too many rerolls. Nothing moved, no Roll Result is shown,
+     * it never joins the Roll History, and the Tray keeps its previous Dice (spec §3.1, §3.2).
      *
      * @param expression what was being rolled
-     * @param message what the result strip shows in place of the total
+     * @param reason why the planner failed it
      */
-    record Failed(RollExpression expression, String message) implements RollStatus {
+    record Failed(RollExpression expression, FailureReason reason) implements RollStatus {
 
         /** Checks both parts are present. */
         public Failed {
             Objects.requireNonNull(expression, "expression");
-            Objects.requireNonNull(message, "message");
-        }
-
-        /**
-         * The Failed Roll the planner reported, with the spec's message for its reason (spec §3.2).
-         *
-         * @param expression what was being rolled
-         * @param reason why the planner failed it
-         * @return the status
-         */
-        static Failed of(RollExpression expression, FailureReason reason) {
-            return new Failed(expression, switch (reason) {
-                case WOULDNT_SETTLE -> "The Dice wouldn't settle. Nothing was rolled. Press Enter to try again.";
-                case TOO_MANY_REROLLS -> "Too many rerolls. Nothing was rolled.";
-            });
-        }
-
-        /**
-         * A Roll that failed because pre-simulation itself broke. #53's runtime-failure panel takes these over.
-         *
-         * @param expression what was being rolled
-         * @param cause what went wrong, in a few words
-         * @return the status
-         */
-        static Failed broken(RollExpression expression, String cause) {
-            return new Failed(expression, "The Roll failed: " + cause);
+            Objects.requireNonNull(reason, "reason");
         }
 
         @Override
         public String text() {
-            return message;
+            return switch (reason) {
+                case WOULDNT_SETTLE -> "The Dice wouldn't settle. Nothing was rolled. Press Enter to try again.";
+                case TOO_MANY_REROLLS -> "Too many rerolls. Nothing was rolled.";
+            };
         }
     }
 

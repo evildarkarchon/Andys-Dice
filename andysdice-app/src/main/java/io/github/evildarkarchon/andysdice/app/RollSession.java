@@ -45,7 +45,8 @@ final class RollSession implements AutoCloseable {
      * @param dataFolder where Player Files live, and the default persisted state folder
      * @param clock the playback clock
      * @param tray the Tray seam (caller-owned; never closed by {@link #close()})
-     * @param physics where pre-simulation runs (caller-owned; guarded by {@link FailureGuard#reporting})
+     * @param physics where pre-simulation runs (caller-owned; failures are reported directly by {@link RollController}
+     *     to the session's {@link FailureGuard})
      * @return a single-use opener with production defaults
      * @throws NullPointerException if any argument is null
      */
@@ -229,14 +230,15 @@ final class RollSession implements AutoCloseable {
             try {
                 SettingsStore settings = new SettingsStore(persistence);
 
-                // 3. Create RollController with playback clock, Pulses, guarded physics, Platform::runLater,
-                // FaceValueGenerator and Release generator from Generators, BuiltInTrays.defaultTray(), and tray.
+                // 3. Create RollController with playback clock, Pulses, physics, Platform::runLater,
+                // FaceValueGenerator and Release generator from Generators, BuiltInTrays.defaultTray(), tray, and
+                // FailureGuard.
                 Pulses pulses = adapters.resolvePulses(clock);
                 Generators generators = adapters.resolveGenerators();
                 Clock wallClock = adapters.resolveWallClock();
-                RollController controller = new RollController(clock, pulses, failures.reporting(physics),
+                RollController controller = new RollController(clock, pulses, physics,
                         Platform::runLater, new FaceValueGenerator(generators.faceValues()), generators.releases(),
-                        BuiltInTrays.defaultTray(), tray);
+                        BuiltInTrays.defaultTray(), tray, failures);
 
                 // 4. Attach session to tray before any Roll can be submitted.
                 tray.attachSession(() -> !controller.state().underWay(), notices::post);
@@ -286,7 +288,7 @@ final class RollSession implements AutoCloseable {
                 Runnable quitAction = onQuit;
                 boolean quitImmediately = unattended;
                 failures.attach(failure -> {
-                    FailureScreen.show(ui, failure, quitAction);
+                    FailurePanel.show(ui, failure, quitAction);
                     controller.abandon();
                     if (quitImmediately) {
                         quitAction.run();

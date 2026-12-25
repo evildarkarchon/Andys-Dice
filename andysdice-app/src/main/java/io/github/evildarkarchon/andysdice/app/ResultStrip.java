@@ -92,7 +92,7 @@ final class ResultStrip extends StackPane {
         switch (status) {
             case RollStatus.Rested rested -> showResult(rested);
             // The box and the Tray keep the failed Roll's expression and the previous Dice; the strip names it.
-            case RollStatus.Failed failed -> showMessage(failed.message(), failed.expression().source().strip());
+            case RollStatus.Failed failed -> showMessage(failed.text(), failed.expression().source().strip());
             default -> showMessage(status.text(), null);
         }
     }

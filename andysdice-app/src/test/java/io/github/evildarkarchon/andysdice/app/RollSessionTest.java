@@ -21,7 +21,9 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -293,53 +295,43 @@ class RollSessionTest {
 
     @Test
     void throwingPhysicsJobShowsFailurePanelAndTurnsInFlightRollIntoLostRoll() throws Exception {
-        PlaybackClock clock = new PlaybackClock();
-        FailureGuard guard = new FailureGuard(null);
+        runAsyncPhysicsFailure(
+                new IllegalStateException("Jolt crashed"),
+                "IllegalStateException: Jolt crashed");
+    }
+
+    @Test
+    void completionExceptionWrappedPhysicsJobUnwrapsRootCauseOnFailurePanel() throws Exception {
+        // Matches PhysicsWorker.submit (CompletableFuture.supplyAsync), which wraps job exceptions in
+        // CompletionException.
+        FailurePanel panel = runAsyncPhysicsFailure(
+                new CompletionException(new IllegalStateException("Jolt solver crashed")),
+                "IllegalStateException: Jolt solver crashed");
+        assertThat(fromFx(() -> panel.cause().getText())).doesNotContain("CompletionException");
+    }
+
+    @Test
+    void synchronousPhysicsSubmitThrowShowsFailurePanelInInteractiveSessionAndLosesTheRoll() throws Exception {
         AtomicInteger quits = new AtomicInteger();
-        AtomicReference<CompletableFuture<RollPlan>> inFlight = new AtomicReference<>();
-        RollController.PhysicsJobs throwingPhysics = job -> {
-            CompletableFuture<RollPlan> planned = new CompletableFuture<>();
-            inFlight.set(planned);
-            return planned;
-        };
+        FailureGuard guard = triggerSynchronousPhysicsThrow(quits, false);
 
-        stage = fromFx(Stage::new);
-        StandInTray tray = fromFx(() -> new StandInTray(clock));
-        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, throwingPhysics)
-                .onFailure(guard, quits::incrementAndGet)
-                .adapters(a -> a.withPulses(new HandPulses())
-                        .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
-                        .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open))
-                .open());
-
-        // Start a Roll and queue a second behind it while pre-simulation is in flight.
-        onFx(() -> {
-            session.controller().roll(RollExpressions.valid("2d6"));
-            session.controller().roll(RollExpressions.valid("1d8"));
-        });
-        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.PreSimulating.class);
-        assertThat(fromFx(() -> session.controller().state().queued())).isPresent();
-
-        // The physics job throws asynchronously (as PhysicsWorker does when pre-simulation crashes).
-        inFlight.get().completeExceptionally(new IllegalStateException("Jolt crashed"));
-
-        assertThat(await(() -> FailureScreen.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
+        assertThat(await(() -> FailurePanel.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
         onFx(() -> {});
 
-        FailurePanel panel = fromFx(() -> FailureScreen.panelOf(session.ui()));
-        assertThat(fromFx(() -> panel.cause().getText()))
-                .contains("IllegalStateException: Jolt crashed")
-                .contains(FailureGuard.PHYSICS_THREAD);
-        assertThat(fromFx(() -> session.ui().tray().getScene())).isNull();
-        assertThat(fromFx(() -> session.ui().sidebar().isDisabled())).isTrue();
-        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
-        assertThat(fromFx(() -> session.controller().state().queued())).isEmpty();
-        assertThat(fromFx(() -> session.probe().history().list().getItems())).isEmpty();
+        FailurePanel panel = assertPhysicsFailureLostRoll(guard, "RejectedExecutionException: physics worker closed");
         assertThat(quits.get()).as("interactive mode waits for the Quit button").isZero();
 
         onFx(() -> panel.quitButton().fire());
         assertThat(quits.get()).isEqualTo(1);
+    }
+
+    @Test
+    void synchronousPhysicsSubmitThrowInUnattendedSessionInvokesOnQuitImmediately() throws Exception {
+        AtomicInteger quits = new AtomicInteger();
+        FailureGuard guard = triggerSynchronousPhysicsThrow(quits, true);
+
+        assertThat(await(() -> quits.get() == 1, Duration.ofSeconds(10))).isTrue();
+        assertPhysicsFailureLostRoll(guard, "RejectedExecutionException: physics worker closed");
     }
 
     @Test
@@ -351,15 +343,7 @@ class RollSessionTest {
         FailureGuard guard = new FailureGuard(null);
         AtomicInteger quits = new AtomicInteger();
 
-        stage = fromFx(Stage::new);
-        StandInTray tray = fromFx(() -> new StandInTray(clock));
-        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, physics)
-                .onFailure(guard, quits::incrementAndGet, true)
-                .adapters(a -> a.withPulses(new HandPulses())
-                        .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
-                        .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
-                        .withAudio(SilentAudioSink::open))
-                .open());
+        openSessionWithFailure(clock, physics, guard, quits::incrementAndGet, true);
 
         // Put a Roll in motion before the runtime failure arrives.
         onFx(() -> session.controller().roll(RollExpressions.valid("1d6")));
@@ -370,9 +354,101 @@ class RollSessionTest {
         guard.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GPU lost"));
 
         assertThat(await(() -> quits.get() == 1, Duration.ofSeconds(10))).isTrue();
-        assertThat(fromFx(() -> FailureScreen.panelOf(session.ui()))).isNotNull();
+        assertThat(fromFx(() -> FailurePanel.panelOf(session.ui()))).isNotNull();
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
         assertThat(fromFx(() -> session.probe().history().list().getItems())).isEmpty();
+    }
+
+    private void openSessionWithFailure(PlaybackClock clock, RollController.PhysicsJobs physics, FailureGuard guard,
+            Runnable onQuit, boolean unattended) throws Exception {
+        stage = fromFx(Stage::new);
+        StandInTray tray = fromFx(() -> new StandInTray(clock));
+        session = fromFx(() -> {
+            RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physics);
+            if (unattended) {
+                opener.onFailure(guard, onQuit, true);
+            } else {
+                opener.onFailure(guard, onQuit);
+            }
+            return opener.adapters(a -> a.withPulses(new HandPulses())
+                            .withGenerators(Generators.seededFrom(new SplittableRandom(1)))
+                            .withWallClock(new SettableClock(WALL_START, ZoneOffset.UTC))
+                            .withAudio(SilentAudioSink::open))
+                    .open();
+        });
+    }
+
+    private FailurePanel runAsyncPhysicsFailure(Throwable error, String expectedCause) throws Exception {
+        FailureGuard guard = new FailureGuard(null);
+        AtomicInteger quits = new AtomicInteger();
+        AtomicReference<CompletableFuture<RollPlan>> inFlight = new AtomicReference<>();
+        RollController.PhysicsJobs throwingPhysics = job -> {
+            CompletableFuture<RollPlan> planned = new CompletableFuture<>();
+            inFlight.set(planned);
+            return planned;
+        };
+        openSessionWithFailure(new PlaybackClock(), throwingPhysics, guard, quits::incrementAndGet, false);
+
+        // Start a Roll and queue a second behind it while pre-simulation is in flight.
+        onFx(() -> {
+            session.controller().roll(RollExpressions.valid("2d6"));
+            session.controller().roll(RollExpressions.valid("1d8"));
+        });
+        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.PreSimulating.class);
+        assertThat(fromFx(() -> session.controller().state().queued())).isPresent();
+
+        // The physics job throws asynchronously (as PhysicsWorker does when pre-simulation crashes).
+        inFlight.get().completeExceptionally(error);
+
+        assertThat(await(() -> FailurePanel.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
+        onFx(() -> {});
+
+        FailurePanel panel = assertPhysicsFailureLostRoll(guard, expectedCause);
+        assertThat(guard.failure().cause()).contains(expectedCause).doesNotContain("CompletionException");
+        assertThat(quits.get()).as("interactive mode waits for the Quit button").isZero();
+
+        onFx(() -> panel.quitButton().fire());
+        assertThat(quits.get()).isEqualTo(1);
+        return panel;
+    }
+
+    private FailureGuard triggerSynchronousPhysicsThrow(AtomicInteger quits, boolean unattended) throws Exception {
+        FailureGuard guard = new FailureGuard(null);
+        RollController.PhysicsJobs throwingPhysics = job -> {
+            throw new RejectedExecutionException("physics worker closed");
+        };
+        openSessionWithFailure(new PlaybackClock(), throwingPhysics, guard, quits::incrementAndGet, unattended);
+
+        // Queue a Roll during PreSimulating before submit throws, and attempt another right after roll() returns.
+        onFx(() -> {
+            session.controller().addStateListener(RollState.statusChanges(status -> {
+                if (status instanceof RollStatus.PreSimulating) {
+                    session.controller().roll(RollExpressions.valid("1d8"));
+                }
+            }));
+            session.controller().roll(RollExpressions.valid("2d6"));
+            session.controller().roll(RollExpressions.valid("1d4"));
+        });
+        return guard;
+    }
+
+    private FailurePanel assertPhysicsFailureLostRoll(FailureGuard guard, String expectedCause) throws Exception {
+        FailurePanel panel = fromFx(() -> FailurePanel.panelOf(session.ui()));
+        assertThat(panel).isNotNull();
+        assertThat(fromFx(() -> panel.cause().getText()))
+                .contains(expectedCause)
+                .contains(FailureGuard.PHYSICS_THREAD);
+        assertThat(guard.failure()).isNotNull();
+        assertThat(fromFx(() -> session.ui().tray().getScene())).isNull();
+        assertThat(fromFx(() -> session.ui().sidebar().isDisabled())).isTrue();
+        assertThat(fromFx(() -> session.ui().toolbar().isDisabled())).isTrue();
+        assertThat(fromFx(() -> session.controller().state().status()))
+                .isEqualTo(new RollStatus.Lost(RollExpressions.valid("2d6")));
+        assertThat(fromFx(() -> session.ui().resultStrip().text())).isEmpty();
+        assertThat(fromFx(() -> session.controller().state().queued())).isEmpty();
+        assertThat(fromFx(() -> session.probe().entry().nextChip().isVisible())).isFalse();
+        assertThat(fromFx(() -> session.probe().history().list().getItems())).isEmpty();
+        return panel;
     }
 
     @Test

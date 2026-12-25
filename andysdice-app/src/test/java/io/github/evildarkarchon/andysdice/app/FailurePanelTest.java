@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.RejectedExecutionException;
 import javafx.application.Platform;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.KeyCode;
@@ -39,7 +40,18 @@ class FailurePanelTest extends HeadlessUiTest {
     private AppLog log;
     private FailureGuard guard;
     private FailureGuard nextGuard;
+    private RollController.PhysicsJobs nextPhysics;
     private Thread.UncaughtExceptionHandler previousHandler;
+
+    @Override
+    protected RollController.PhysicsJobs physicsJobs() {
+        if (nextPhysics != null) {
+            RollController.PhysicsJobs chosen = nextPhysics;
+            nextPhysics = null;
+            return chosen;
+        }
+        return super.physicsJobs();
+    }
 
     /** Installs the log and guard into {@link RollSession} as the app does. */
     @Override
@@ -195,15 +207,31 @@ class FailurePanelTest extends HeadlessUiTest {
     }
 
     @Test
-    void aPreSimulationJobThatThrowsEndsTheSession() throws Exception {
-        RollController.PhysicsJobs broken = guard.reporting(
-                job -> CompletableFuture.failedFuture(new IllegalStateException("Jolt broke")));
+    void anAsyncPreSimulationFailureEndsTheSessionShowsThePanelAndLosesTheRoll() throws Exception {
+        physics.setHolding(true);
+        simulator.failNext();
+        submitTwoRollsInBox();
+        assertThat(fromFx(() -> rollState().status())).isInstanceOf(RollStatus.PreSimulating.class);
+        assertThat(queuedRoll()).contains("1d8");
 
-        broken.submit(simulator -> null);
+        onFx(physics::finish);
 
-        assertThat(await(this::panelShown, WAIT)).isTrue();
-        assertThat(fromFx(() -> panel().cause().getText())).contains("IllegalStateException: Jolt broke")
-                .contains("andysdice-physics");
+        assertPhysicsCrashPanelAndLostRoll("IllegalStateException: the scripted simulator was told to fail");
+    }
+
+    @Test
+    void aSynchronousPhysicsSubmitFailureEndsTheSessionShowsThePanelAndLosesTheRoll() throws Exception {
+        nextPhysics = job -> {
+            throw new RejectedExecutionException("physics worker closed");
+        };
+        restartApp();
+
+        submitTwoRollsInBox();
+
+        assertPhysicsCrashPanelAndLostRoll("RejectedExecutionException: physics worker closed");
+        assertThat(quits).isEmpty();
+        onFx(() -> panel().quitButton().fire());
+        assertThat(quits).hasSize(1);
     }
 
     @Test
@@ -246,7 +274,7 @@ class FailurePanelTest extends HeadlessUiTest {
         List<Runnable> startupQuits = new CopyOnWriteArrayList<>();
         Stage window = fromFx(Stage::new);
         try {
-            FailurePanel shown = fromFx(() -> FailureScreen.startup(window, Failure.startup(noGl, log.file()),
+            FailurePanel shown = fromFx(() -> FailurePanel.startup(window, Failure.startup(noGl, log.file()),
                     () -> startupQuits.add(() -> {})));
 
             assertThat(fromFx(window::isShowing)).isTrue();
@@ -258,7 +286,11 @@ class FailurePanelTest extends HeadlessUiTest {
             assertThat(fromFx(() -> shown.logPath().getText())).contains(log.file().toString());
             RollUi startupUi = fromFx(() -> (RollUi) window.getScene().getRoot());
             assertThat(fromFx(() -> startupUi.sidebar().isDisabled())).isTrue();
-            assertThat(fromFx(() -> FailureScreen.panelOf(startupUi))).isSameAs(shown);
+            assertThat(fromFx(() -> startupUi.toolbar().isDisabled())).isTrue();
+            assertThat(fromFx(() -> shown.quitButton().isFocused())).isTrue();
+            assertThat(fromFx(() -> FailurePanel.panelOf(startupUi))).isSameAs(shown);
+            assertThat(Files.readString(log.file(), StandardCharsets.UTF_8).lines())
+                    .anySatisfy(line -> assertThat(line).contains("Failure panel shown: ").contains("OpenGL 3.3 core"));
 
             onFx(() -> shown.quitButton().fire());
             assertThat(startupQuits).hasSize(1);
@@ -395,6 +427,34 @@ class FailurePanelTest extends HeadlessUiTest {
         assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
     }
 
+    private void submitTwoRollsInBox() throws Exception {
+        onFx(() -> {
+            ui().expressionBox().setText("2d6");
+            pressEnterInBox();
+            ui().expressionBox().setText("1d8");
+            pressEnterInBox();
+        });
+    }
+
+    private void assertPhysicsCrashPanelAndLostRoll(String expectedCause) throws Exception {
+        assertThat(await(this::panelShown, WAIT)).isTrue();
+        assertThat(fromFx(() -> panel().cause().getText()))
+                .contains(expectedCause)
+                .contains(FailureGuard.PHYSICS_THREAD);
+        assertThat(fromFx(() -> panel().logPath().getText())).contains(log.file().toString());
+        assertThat(fromFx(() -> ui().tray().getScene())).isNull();
+        assertThat(fromFx(() -> ui().sidebar().isDisabled())).isTrue();
+        assertThat(fromFx(() -> ui().toolbar().isDisabled())).isTrue();
+        assertThat(fromFx(() -> rollState().status())).isEqualTo(new RollStatus.Lost(valid("2d6")));
+        assertThat(fromFx(() -> ui().resultStrip().text())).isEmpty();
+        assertThat(queuedRoll()).isEmpty();
+        assertThat(fromFx(() -> entry().nextChip().isVisible())).isFalse();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
+        assertThat(tray.shows()).isZero();
+        assertThat(guard.failure()).isNotNull();
+        assertThat(Files.readString(log.file(), StandardCharsets.UTF_8)).contains(expectedCause);
+    }
+
     /** Throws {@code error} on a new thread with that name, uncaught, and waits for the thread to end. */
     private static void dieOn(String threadName, RuntimeException error) throws InterruptedException {
         Thread thread = Thread.ofPlatform().name(threadName).daemon().start(() -> {
@@ -404,11 +464,11 @@ class FailurePanelTest extends HeadlessUiTest {
     }
 
     private boolean panelShown() {
-        return FailureScreen.panelOf(ui()) != null;
+        return FailurePanel.panelOf(ui()) != null;
     }
 
     /** The window's failure panel, or {@code null}. Call it on the JavaFX thread, inside an {@code onFx} block. */
     private FailurePanel panel() {
-        return FailureScreen.panelOf(ui());
+        return FailurePanel.panelOf(ui());
     }
 }

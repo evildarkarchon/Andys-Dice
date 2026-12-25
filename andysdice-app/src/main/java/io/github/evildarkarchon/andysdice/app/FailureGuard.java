@@ -1,10 +1,8 @@
 package io.github.evildarkarchon.andysdice.app;
 
-import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -18,7 +16,7 @@ import java.util.function.Consumer;
  * <p>{@link Main} installs it as the JVM's default uncaught-exception handler, so every thread without a handler of
  * its own reports here, the JavaFX Application Thread included: JavaFX hands what an event handler or a
  * {@code runLater} task throws to the thread's uncaught-exception handler. Failures that a future captures instead
- * of a thread are reported by {@link #watch} and {@link #reporting}.
+ * of a thread are reported by {@link #watch} or directly through {@link #report}.
  *
  * <p>Only the first failure is shown; any later one is still logged, since one failure often drags others after
  * it, and the first is the one to read. The same exception reported twice (a render thread's failure reaches both
@@ -140,29 +138,6 @@ final class FailureGuard implements Thread.UncaughtExceptionHandler {
                 report(thread, error);
             }
         });
-    }
-
-    /**
-     * Wraps the physics worker so a pre-simulation job that throws is reported. The worker's future captures the
-     * exception, so its thread never dies of it, but a broken pre-simulation still ends the session.
-     *
-     * <p>The returned future completes only after the failure has been reported, so any listener attached to it (such
-     * as {@link RollController}'s completion callback on the JavaFX thread) runs after the failure guard's own
-     * callback rather than racing ahead of it.
-     *
-     * @param jobs the physics worker's jobs
-     * @return the same jobs, each failure also reported under {@value #PHYSICS_THREAD}
-     */
-    RollController.PhysicsJobs reporting(RollController.PhysicsJobs jobs) {
-        Objects.requireNonNull(jobs, "jobs");
-        return job -> {
-            CompletableFuture<RollPlan> planned = jobs.submit(job);
-            return planned.whenComplete((ignored, error) -> {
-                if (error != null) {
-                    report(PHYSICS_THREAD, error);
-                }
-            });
-        };
     }
 
     /**

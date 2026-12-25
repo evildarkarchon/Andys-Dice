@@ -111,8 +111,8 @@ class AccessibilitySweepTest extends HeadlessUiTest {
         onFx(() -> saved().confirmation().orElseThrow().close());
 
         // The failure panel.
-        onFx(() -> FailureScreen.show(ui(), Failure.startup(new IllegalStateException("broken"), null), () -> {}));
-        assertThat(fromFx(() -> checkTree(FailureScreen.panelOf(ui()), missing))).isEqualTo(2);
+        onFx(() -> FailurePanel.show(ui(), Failure.startup(new IllegalStateException("broken"), null), () -> {}));
+        assertThat(fromFx(() -> checkTree(FailurePanel.panelOf(ui()), missing))).isEqualTo(2);
 
         assertThat(missing).as("focusable nodes with no accessible text").isEmpty();
     }

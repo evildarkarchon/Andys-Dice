@@ -15,7 +15,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -58,13 +60,7 @@ class SmokeTestTest {
         PlaybackClock clock = new PlaybackClock();
         HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
         physics.setHolding(false);
-        stage = fromFx(Stage::new);
-        StandInTray tray = fromFx(() -> new StandInTray(clock));
-        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, physics)
-                .adapters(a -> a.withPulses(new HandPulses())
-                        .withGenerators(Generators.seededFrom(new SplittableRandom(7)))
-                        .withAudio(SilentAudioSink::open))
-                .open());
+        openSession(clock, physics, opener -> {});
 
         List<Integer> exits = new ArrayList<>();
         onFx(() -> SmokeTest.run(session, exits::add));
@@ -87,50 +83,69 @@ class SmokeTestTest {
 
     @Test
     void runDoesNotOverrideExitStatusWhenRuntimeFailureAbandonsTheRoll() throws Exception {
-        PlaybackClock clock = new PlaybackClock();
-        FailureGuard guard = new FailureGuard(null);
         AtomicReference<CompletableFuture<RollPlan>> inFlight = new AtomicReference<>();
         RollController.PhysicsJobs failingPhysics = job -> {
             CompletableFuture<RollPlan> planned = new CompletableFuture<>();
             inFlight.set(planned);
             return planned;
         };
-        List<Integer> failureQuits = new ArrayList<>();
-        stage = fromFx(Stage::new);
-        StandInTray tray = fromFx(() -> new StandInTray(clock));
-        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, failingPhysics)
-                .onFailure(guard, () -> failureQuits.add(AndysDice.RUNTIME_FAILED), true)
-                .adapters(a -> a.withPulses(new HandPulses())
-                        .withGenerators(Generators.seededFrom(new SplittableRandom(7)))
-                        .withAudio(SilentAudioSink::open))
-                .open());
 
-        List<Integer> smokeExits = new ArrayList<>();
-        onFx(() -> SmokeTest.run(session, smokeExits::add));
-        assertThat(inFlight.get()).isNotNull();
+        assertRuntimeFailureNotOverridden(failingPhysics, () -> {
+            assertThat(inFlight.get()).isNotNull();
+            inFlight.get().completeExceptionally(new IllegalStateException("physics boom"));
+        });
+    }
 
-        inFlight.get().completeExceptionally(new IllegalStateException("physics boom"));
-        assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
-        onFx(() -> {});
+    @Test
+    void runDoesNotOverrideExitStatusWhenSynchronousPhysicsFailureLosesTheRoll() throws Exception {
+        RollController.PhysicsJobs throwingPhysics = job -> {
+            throw new RejectedExecutionException("physics worker closed");
+        };
 
-        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(smokeExits).isEmpty();
+        assertRuntimeFailureNotOverridden(throwingPhysics, () -> {});
     }
 
     @Test
     void runRejectsNullArguments() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
-        stage = fromFx(Stage::new);
-        StandInTray tray = fromFx(() -> new StandInTray(clock));
-        session = fromFx(() -> RollSession.prepare(stage, dataFolder, clock, tray, physics)
-                .adapters(a -> a.withPulses(new HandPulses())
-                        .withGenerators(Generators.seededFrom(new SplittableRandom(7)))
-                        .withAudio(SilentAudioSink::open))
-                .open());
+        openSession(clock, physics, opener -> {});
 
         assertThatNullPointerException().isThrownBy(() -> SmokeTest.run(null, status -> {}));
         assertThatNullPointerException().isThrownBy(() -> SmokeTest.run(session, null));
+    }
+
+    private void openSession(PlaybackClock clock, RollController.PhysicsJobs physics,
+            Consumer<RollSession.Opener> configure) throws Exception {
+        stage = fromFx(Stage::new);
+        StandInTray tray = fromFx(() -> new StandInTray(clock));
+        session = fromFx(() -> {
+            RollSession.Opener opener = RollSession.prepare(stage, dataFolder, clock, tray, physics)
+                    .adapters(a -> a.withPulses(new HandPulses())
+                            .withGenerators(Generators.seededFrom(new SplittableRandom(7)))
+                            .withAudio(SilentAudioSink::open));
+            configure.accept(opener);
+            return opener.open();
+        });
+    }
+
+    private void assertRuntimeFailureNotOverridden(RollController.PhysicsJobs physics, Runnable afterRun)
+            throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        FailureGuard guard = new FailureGuard(null);
+        List<Integer> failureQuits = new ArrayList<>();
+        openSession(clock, physics,
+                opener -> opener.onFailure(guard, () -> failureQuits.add(AndysDice.RUNTIME_FAILED), true));
+
+        List<Integer> smokeExits = new ArrayList<>();
+        onFx(() -> SmokeTest.run(session, smokeExits::add));
+        afterRun.run();
+
+        assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
+        onFx(() -> {});
+
+        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
+        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
+        assertThat(smokeExits).isEmpty();
     }
 }

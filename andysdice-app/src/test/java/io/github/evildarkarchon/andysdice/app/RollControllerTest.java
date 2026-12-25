@@ -2,15 +2,20 @@ package io.github.evildarkarchon.andysdice.app;
 
 import static io.github.evildarkarchon.andysdice.app.RollExpressions.valid;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.expression.ParseError;
+import io.github.evildarkarchon.andysdice.core.expression.Span;
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValues;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.geometry.UpFace;
+import io.github.evildarkarchon.andysdice.core.planner.FailureReason;
 import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
+import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
 import io.github.evildarkarchon.andysdice.core.planner.ThrowKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.simulation.AttemptRequest;
@@ -32,9 +37,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.SplittableRandom;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * A Roll's whole lifecycle, driven only through the roll controller's interface (roll, cancel the Queued Roll,
@@ -59,6 +76,7 @@ class RollControllerTest {
     private HeldPhysics physics;
     private RecordingTray tray;
     private HandPulses pulses;
+    private FailureGuard failures;
     /** Every snapshot the controller published, in order. */
     private List<RollState> published;
 
@@ -69,6 +87,7 @@ class RollControllerTest {
         physics = new HeldPhysics(simulator);
         tray = new RecordingTray();
         pulses = new HandPulses();
+        failures = new FailureGuard(null);
         published = new ArrayList<>();
     }
 
@@ -120,8 +139,14 @@ class RollControllerTest {
 
     /** A controller whose Face Value generator draws exactly these values, throwing into a given Tray. */
     private RollController controller(ScriptedRandom faces, Tray into) {
-        RollController controller = new RollController(clock, pulses, physics, Runnable::run,
-                new FaceValueGenerator(faces), new SplittableRandom(1), into, tray);
+        return controller(faces, into, physics, Runnable::run);
+    }
+
+    /** A controller wired to a custom physics seam and callback executor. */
+    private RollController controller(ScriptedRandom faces, Tray into, RollController.PhysicsJobs customPhysics,
+            Executor fxThread) {
+        RollController controller = new RollController(clock, pulses, customPhysics, fxThread,
+                new FaceValueGenerator(faces), new SplittableRandom(1), into, tray, failures);
         controller.addStateListener(published::add);
         return controller;
     }
@@ -519,7 +544,9 @@ class RollControllerTest {
         clock.advance(1);
 
         RollStatus.Failed failed = (RollStatus.Failed) status();
+        assertThat(failed.reason()).isEqualTo(FailureReason.WOULDNT_SETTLE);
         assertThat(failed.text()).isEqualTo(WOULDNT_SETTLE);
+        assertThat(failures.failure()).isNull();
         assertThat(underWay()).isFalse();
         assertThat(tray.chains).hasSize(1);
         assertThat(tray.times).hasSize(drawn);
@@ -532,21 +559,246 @@ class RollControllerTest {
         controller.roll(valid("1d6rr1"));
         physics.finish();
 
-        assertThat(status().text()).isEqualTo("Too many rerolls. Nothing was rolled.");
+        RollStatus.Failed failed = (RollStatus.Failed) status();
+        assertThat(failed).isEqualTo(new RollStatus.Failed(valid("1d6rr1"), FailureReason.TOO_MANY_REROLLS));
+        assertThat(failed.text()).isEqualTo("Too many rerolls. Nothing was rolled.");
+        assertThat(failures.failure()).isNull();
         assertThat(simulator.requests).isEmpty();
         assertThat(tray.chains).isEmpty();
     }
 
     @Test
-    void aPhysicsErrorFailsTheRollRatherThanHangingIt() {
-        RollController controller = controller(4);
+    void failedStatusRejectsNullExpressionOrReason() {
+        assertThatNullPointerException().isThrownBy(() -> new RollStatus.Failed(null, FailureReason.WOULDNT_SETTLE));
+        assertThatNullPointerException().isThrownBy(() -> new RollStatus.Failed(valid("1d6"), null));
+    }
+
+    @Test
+    void constructorRejectsNullFailureGuard() {
+        assertThatNullPointerException().isThrownBy(() -> new RollController(clock, pulses, physics, Runnable::run,
+                new FaceValueGenerator(new ScriptedRandom(4)), new SplittableRandom(1), BuiltInTrays.defaultTray(),
+                tray, null));
+    }
+
+    @Test
+    void anAsyncPhysicsErrorLosesTheRollAbandonsAndReportsToFailureGuard() {
+        RollController controller = controller(4, 2);
+        controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
         simulator.failNext();
 
         controller.roll(valid("1d6"));
+        controller.roll(valid("1d8"));
+        controller.setLook(new Look(ONYX, WALNUT, LightRig.STUDIO));
+        assertThat(status()).isInstanceOf(RollStatus.PreSimulating.class);
+        assertThat(queued()).contains("1d8");
+        assertThat(tray.looks.getLast().tray()).isEqualTo(FELT);
+
         physics.finish();
 
-        assertThat(status()).isInstanceOf(RollStatus.Failed.class);
+        assertPhysicsCrashAbandoned(controller, "1d6",
+                "IllegalStateException: the scripted simulator was told to fail");
+        assertThat(tray.chains).isEmpty();
+        assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
+    }
+
+    @Test
+    void anAsyncCompletionExceptionFromPhysicsIsUnwrappedWhenReportedToFailureGuard() {
+        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
+        RollController controller = startPendingRollWithQueuedAndWaitingLook(pending);
+
+        // Matches PhysicsWorker.submit (CompletableFuture.supplyAsync), which wraps job exceptions in
+        // CompletionException.
+        pending.completeExceptionally(new CompletionException(new IllegalStateException("Jolt solver crashed")));
+
+        assertPhysicsCrashAbandoned(controller, "1d6", "IllegalStateException: Jolt solver crashed");
+        assertThat(failures.failure().cause()).doesNotContain("CompletionException");
+        assertThat(tray.chains).isEmpty();
+        assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
+    }
+
+    @Test
+    void aSynchronousRuntimeExceptionFromSubmitLosesTheRollImmediatelyWithoutWaitingForFxQueue() {
+        List<Runnable> fxQueue = new ArrayList<>();
+        RollController.PhysicsJobs throwingPhysics = job -> {
+            throw new RejectedExecutionException("physics worker closed");
+        };
+        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), throwingPhysics,
+                fxQueue::add);
+        controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
+        controller.addStateListener(RollState.statusChanges(s -> {
+            if (s instanceof RollStatus.PreSimulating) {
+                controller.roll(valid("1d8"));
+                controller.setLook(new Look(ONYX, WALNUT, LightRig.STUDIO));
+            }
+        }));
+
+        controller.roll(valid("1d6"));
+
+        assertThat(fxQueue).as("synchronous failure does not defer through fxThread").isEmpty();
+        assertThat(statuses()).containsExactly(new RollStatus.PreSimulating(valid("1d6")),
+                new RollStatus.Lost(valid("1d6")));
+        assertPhysicsCrashAbandoned(controller, "1d6", "RejectedExecutionException: physics worker closed");
+        assertThat(tray.chains).isEmpty();
+        assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
+        assertThat(statuses()).hasSize(2);
+    }
+
+    @Test
+    void aSynchronousErrorFromSubmitLosesTheRollStopsPulsesAndReportsToFailureGuard() {
+        boolean[] fail = {false};
+        RollController.PhysicsJobs failingOnSecond = job -> {
+            if (fail[0]) {
+                throw new LinkageError("native physics fault");
+            }
+            return physics.submit(job);
+        };
+        RollController controller = controller(new ScriptedRandom(4, 2), BuiltInTrays.defaultTray(), failingOnSecond,
+                Runnable::run);
+        controller.roll(valid("1d6"));
+        physics.finish();
+        controller.roll(valid("1d8"));
+        playToRest(controller);
+        assertThat(pulses.running).as("pulse runs during the beat").isTrue();
+        fail[0] = true;
+
+        frames(54);
+
+        assertPhysicsCrashAbandoned(controller, "1d8", "LinkageError: native physics fault");
+    }
+
+    @Test
+    void aNullFutureReturnedFromSubmitLosesTheRollAndReportsToFailureGuard() {
+        RollController.PhysicsJobs nullFuturePhysics = job -> null;
+        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), nullFuturePhysics,
+                Runnable::run);
+
+        controller.roll(valid("1d6"));
+
+        assertThat(statuses()).containsExactly(new RollStatus.PreSimulating(valid("1d6")),
+                new RollStatus.Lost(valid("1d6")));
+        assertPhysicsCrashAbandoned(controller, "1d6", "NullPointerException: planned");
+        assertThat(tray.chains).isEmpty();
+    }
+
+    private static Stream<Arguments> impossibleRollPlans() {
+        return Stream.of(
+                Arguments.of("null RollPlan", null, List.of("IllegalStateException")),
+                Arguments.of("RollPlan.Invalid",
+                        new RollPlan.Invalid(new ParseError("impossible parse error", Span.at(0))),
+                        List.of("IllegalStateException", "impossible parse error")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("impossibleRollPlans")
+    void anImpossibleRollPlanFromPhysicsLosesTheRollAbandonsAndReportsIllegalStateException(
+            String label, RollPlan plan, List<String> expectedCauseParts) {
+        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
+        RollController controller = startPendingRollWithQueuedAndWaitingLook(pending);
+
+        pending.complete(plan);
+
+        assertPhysicsCrashAbandoned(controller, "1d6", expectedCauseParts);
+        assertThat(tray.chains).isEmpty();
+        assertThat(tray.looks.getLast()).isEqualTo(new Look(ONYX, WALNUT, LightRig.STUDIO));
+    }
+
+    @Test
+    void aSecondaryPhysicsFailureAfterAbandonIsStillReportedWithoutReplacingTheFirstFailure() {
+        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
+        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
+                Runnable::run);
+        controller.roll(valid("1d6"));
+        failures.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GPU lost"));
+        Failure first = failures.failure();
+        controller.abandon();
+        RollStatus lost = status();
+        int snapshotsBefore = published.size();
+
+        List<LogRecord> logged = capturingFailureGuardLog(() -> pending.completeExceptionally(
+                new IllegalStateException("secondary Jolt crash")));
+
+        assertThat(failures.failure()).isSameAs(first);
+        assertThat(failures.failure().cause()).contains("GPU lost").doesNotContain("secondary Jolt crash");
+        assertThat(logged).anySatisfy(record -> {
+            assertThat(record.getMessage()).contains(FailureGuard.PHYSICS_THREAD);
+            assertThat(record.getThrown()).hasMessageContaining("secondary Jolt crash");
+        });
+        assertThat(status()).isSameAs(lost);
+        assertThat(published).hasSize(snapshotsBefore);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("impossibleRollPlans")
+    void anImpossiblePlanArrivingAfterAbandonIsStillReportedToFailureGuard(
+            String label, RollPlan plan, List<String> expectedCauseParts) {
+        CompletableFuture<RollPlan> pending = new CompletableFuture<>();
+        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
+                Runnable::run);
+        controller.roll(valid("1d6"));
+        controller.abandon();
+        RollStatus lost = status();
+
+        pending.complete(plan);
+
+        assertThat(failures.failure()).isNotNull();
+        String cause = failures.failure().cause();
+        assertThat(cause).contains(FailureGuard.PHYSICS_THREAD);
+        expectedCauseParts.forEach(part -> assertThat(cause).contains(part));
+        assertThat(status()).isSameAs(lost);
+    }
+
+    private RollController startPendingRollWithQueuedAndWaitingLook(CompletableFuture<RollPlan> pending) {
+        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
+                Runnable::run);
+        controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
+        controller.roll(valid("1d6"));
+        controller.roll(valid("1d8"));
+        controller.setLook(new Look(ONYX, WALNUT, LightRig.STUDIO));
+        assertThat(status()).isInstanceOf(RollStatus.PreSimulating.class);
+        assertThat(queued()).contains("1d8");
+        assertThat(tray.looks.getLast().tray()).isEqualTo(FELT);
+        return controller;
+    }
+
+    private void assertPhysicsCrashAbandoned(RollController controller, String lostExpression,
+            String... expectedCauseParts) {
+        assertPhysicsCrashAbandoned(controller, lostExpression, List.of(expectedCauseParts));
+    }
+
+    private void assertPhysicsCrashAbandoned(RollController controller, String lostExpression,
+            List<String> expectedCauseParts) {
+        assertThat(status()).isEqualTo(new RollStatus.Lost(valid(lostExpression)));
         assertThat(underWay()).isFalse();
+        assertThat(queued()).isEmpty();
+        assertThat(latest().settled()).isTrue();
+        assertThat(pulses.running).isFalse();
+        assertThat(failures.failure()).isNotNull();
+        String cause = failures.failure().cause();
+        assertThat(cause).contains(FailureGuard.PHYSICS_THREAD);
+        expectedCauseParts.forEach(part -> assertThat(cause).contains(part));
+        // Further Rolls are ignored once abandoned.
+        int snapshotsAfterCrash = published.size();
+        controller.roll(valid("1d4"));
+        assertThat(physics.held).isNull();
+        assertThat(queued()).isEmpty();
+        assertThat(published).hasSize(snapshotsAfterCrash);
+    }
+
+    @Test
+    void aFailedRollPlanArrivingAfterAbandonIsSilentlyDiscarded() {
+        simulator.then(24, Ending.TIMED_OUT);
+        RollController controller = controller(4);
+        controller.roll(valid("1d6"));
+        controller.abandon();
+        RollStatus lost = status();
+        int snapshotsBefore = published.size();
+
+        List<LogRecord> logged = capturingFailureGuardLog(physics::finish);
+
+        assertThat(failures.failure()).isNull();
+        assertThat(logged).isEmpty();
+        assertThat(status()).isSameAs(lost);
+        assertThat(published).hasSize(snapshotsBefore);
         assertThat(tray.chains).isEmpty();
     }
 
@@ -940,7 +1192,7 @@ class RollControllerTest {
 
     @Test
     void aRollThatFailsBeforeAnythingMovedWithNothingQueuedNeverAsksForThePulse() {
-        simulator.failNext();
+        simulator.then(24, Ending.TIMED_OUT);
         RollController controller = controller(4);
         controller.roll(valid("1d6"));
         physics.finish();
@@ -1047,7 +1299,7 @@ class RollControllerTest {
         };
         RollController controller = new RollController(clock, logged, physics, Runnable::run,
                 new FaceValueGenerator(new ScriptedRandom(4)), new SplittableRandom(1), BuiltInTrays.defaultTray(),
-                tray);
+                tray, failures);
         controller.addStateListener(published::add);
         controller.roll(valid("1d6"));
         physics.finish();
@@ -1156,6 +1408,7 @@ class RollControllerTest {
         assertThat(status()).isSameAs(lost);
         assertThat(statuses()).noneMatch(RollStatus.Playing.class::isInstance);
         assertThat(pulses.starts).hasValue(0);
+        assertThat(failures.failure()).isNull();
     }
 
     // The mid-Roll Look rule (spec §3.2 "Look tab"): a Tray picked while Dice move appears once they rest.
@@ -1395,6 +1648,30 @@ class RollControllerTest {
         assertThat(physics.held).isNull();
         assertThat(status()).isSameAs(rested);
         assertThat(tray.chains).hasSize(1);
+    }
+
+    private static List<LogRecord> capturingFailureGuardLog(Runnable step) {
+        Logger logger = Logger.getLogger(FailureGuard.class.getName());
+        List<LogRecord> records = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        logger.addHandler(handler);
+        try {
+            step.run();
+        } finally {
+            logger.removeHandler(handler);
+        }
+        return records;
     }
 
     /** A Tray that remembers what it was asked to show, and reports itself moving when told to. */
