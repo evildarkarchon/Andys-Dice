@@ -325,10 +325,10 @@ class RollSessionTest {
         // The physics job throws asynchronously (as PhysicsWorker does when pre-simulation crashes).
         inFlight.get().completeExceptionally(new IllegalStateException("Jolt crashed"));
 
-        assertThat(await(() -> FailureScreen.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
+        assertThat(await(() -> FailurePanel.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
         onFx(() -> {});
 
-        FailurePanel panel = fromFx(() -> FailureScreen.panelOf(session.ui()));
+        FailurePanel panel = fromFx(() -> FailurePanel.panelOf(session.ui()));
         assertThat(fromFx(() -> panel.cause().getText()))
                 .contains("IllegalStateException: Jolt crashed")
                 .contains(FailureGuard.PHYSICS_THREAD);
@@ -373,10 +373,10 @@ class RollSessionTest {
             session.controller().roll(RollExpressions.valid("1d4"));
         });
 
-        assertThat(await(() -> FailureScreen.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
+        assertThat(await(() -> FailurePanel.panelOf(session.ui()) != null, Duration.ofSeconds(10))).isTrue();
         onFx(() -> {});
 
-        FailurePanel panel = fromFx(() -> FailureScreen.panelOf(session.ui()));
+        FailurePanel panel = fromFx(() -> FailurePanel.panelOf(session.ui()));
         assertThat(fromFx(() -> panel.cause().getText()))
                 .contains("RejectedExecutionException: physics worker closed")
                 .contains(FailureGuard.PHYSICS_THREAD);
@@ -425,7 +425,7 @@ class RollSessionTest {
         });
 
         assertThat(await(() -> quits.get() == 1, Duration.ofSeconds(10))).isTrue();
-        FailurePanel panel = fromFx(() -> FailureScreen.panelOf(session.ui()));
+        FailurePanel panel = fromFx(() -> FailurePanel.panelOf(session.ui()));
         assertThat(panel).isNotNull();
         assertThat(fromFx(() -> panel.cause().getText()))
                 .contains("RejectedExecutionException: physics worker closed")
@@ -467,7 +467,7 @@ class RollSessionTest {
         guard.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GPU lost"));
 
         assertThat(await(() -> quits.get() == 1, Duration.ofSeconds(10))).isTrue();
-        assertThat(fromFx(() -> FailureScreen.panelOf(session.ui()))).isNotNull();
+        assertThat(fromFx(() -> FailurePanel.panelOf(session.ui()))).isNotNull();
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
         assertThat(fromFx(() -> session.probe().history().list().getItems())).isEmpty();
     }
