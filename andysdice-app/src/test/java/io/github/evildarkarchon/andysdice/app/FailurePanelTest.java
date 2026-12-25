@@ -246,7 +246,7 @@ class FailurePanelTest extends HeadlessUiTest {
         List<Runnable> startupQuits = new CopyOnWriteArrayList<>();
         Stage window = fromFx(Stage::new);
         try {
-            FailurePanel shown = fromFx(() -> FailureScreen.startup(window, Failure.startup(noGl, log.file()),
+            FailurePanel shown = fromFx(() -> FailurePanel.startup(window, Failure.startup(noGl, log.file()),
                     () -> startupQuits.add(() -> {})));
 
             assertThat(fromFx(window::isShowing)).isTrue();
@@ -258,7 +258,11 @@ class FailurePanelTest extends HeadlessUiTest {
             assertThat(fromFx(() -> shown.logPath().getText())).contains(log.file().toString());
             RollUi startupUi = fromFx(() -> (RollUi) window.getScene().getRoot());
             assertThat(fromFx(() -> startupUi.sidebar().isDisabled())).isTrue();
-            assertThat(fromFx(() -> FailureScreen.panelOf(startupUi))).isSameAs(shown);
+            assertThat(fromFx(() -> startupUi.toolbar().isDisabled())).isTrue();
+            assertThat(fromFx(() -> shown.quitButton().isFocused())).isTrue();
+            assertThat(fromFx(() -> FailurePanel.panelOf(startupUi))).isSameAs(shown);
+            assertThat(Files.readString(log.file(), StandardCharsets.UTF_8).lines())
+                    .anySatisfy(line -> assertThat(line).contains("Failure panel shown: ").contains("OpenGL 3.3 core"));
 
             onFx(() -> shown.quitButton().fire());
             assertThat(startupQuits).hasSize(1);
@@ -404,11 +408,11 @@ class FailurePanelTest extends HeadlessUiTest {
     }
 
     private boolean panelShown() {
-        return FailureScreen.panelOf(ui()) != null;
+        return FailurePanel.panelOf(ui()) != null;
     }
 
     /** The window's failure panel, or {@code null}. Call it on the JavaFX thread, inside an {@code onFx} block. */
     private FailurePanel panel() {
-        return FailureScreen.panelOf(ui());
+        return FailurePanel.panelOf(ui());
     }
 }
