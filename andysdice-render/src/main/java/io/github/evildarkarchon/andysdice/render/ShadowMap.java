@@ -96,7 +96,7 @@ final class ShadowMap {
 
     /** Makes the depth texture, its framebuffer, the raw sampler and the depth-only program. */
     ShadowMap() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         texture = glGenTextures();
         glBindTexture(GL_TEXTURE_2D, texture);
         allocate(SIZE_PX);
@@ -171,7 +171,7 @@ final class ShadowMap {
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(OFFSET_FACTOR, OFFSET_UNITS);
         glUseProgram(program);
-        glUniformMatrix4fv(viewProjectionUniform, false, DiceScene.columns(view.viewProjection()));
+        glUniformMatrix4fv(viewProjectionUniform, false, DiceRenderer.columns(view.viewProjection()));
     }
 
     /**
@@ -236,7 +236,7 @@ final class ShadowMap {
 
     /** Deletes every GL object. */
     void delete() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         glDeleteProgram(program);
         glDeleteSamplers(rawSampler);
         glDeleteFramebuffers(framebuffer);

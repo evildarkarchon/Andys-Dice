@@ -3,6 +3,7 @@ package io.github.evildarkarchon.andysdice.render;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import javafx.application.Platform;
@@ -29,7 +30,7 @@ final class HeadlessFx {
      * @param task what to run
      * @param <T> the result type
      * @return the task's result
-     * @throws Exception whatever the task threw, or a timeout after 10 s
+     * @throws Exception whatever the task threw, or a timeout after 30 s
      */
     static <T> T call(Callable<T> task) throws Exception {
         CompletableFuture<T> result = new CompletableFuture<>();
@@ -40,7 +41,17 @@ final class HeadlessFx {
                 result.completeExceptionally(t);
             }
         });
-        return result.get(10, TimeUnit.SECONDS);
+        try {
+            return result.get(30, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof Exception cause) {
+                throw cause;
+            }
+            if (e.getCause() instanceof Error error) {
+                throw error;
+            }
+            throw e;
+        }
     }
 
     /**

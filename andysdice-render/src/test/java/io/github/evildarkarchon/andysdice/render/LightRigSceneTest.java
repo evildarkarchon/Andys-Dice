@@ -24,9 +24,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The Light Rigs on a real GL 3.3 core context (ADR-0005, ADR-0010): the scene takes a Light Rig message like its
- * other messages, every rig draws, the key light alone casts PCSS soft shadows, and Dice reflect each rig's room.
- * Asserts invariants (which side of a Die is darker, which channel leads), never golden images.
+ * The Light Rigs on a real GL 3.3 core context (ADR-0005, ADR-0010): every rig draws via {@link RenderFrame}, the key
+ * light alone casts PCSS soft shadows, and Dice reflect each rig's room. Asserts invariants (which side of a Die is
+ * darker, which channel leads), never golden images.
  */
 @Tag("gl")
 class LightRigSceneTest {
@@ -34,40 +34,38 @@ class LightRigSceneTest {
     private static final int SIZE = 160;
 
     private static CaptureTransport capture;
-    private static DiceScene scene;
-    private static RenderThread renderer;
-    // The first frame, before the scene was ever told a Light Rig.
+    private static DiceRenderer renderer;
+    // The first frame, using RenderFrame.EMPTY's default Light Rig.
     private static Still unset;
 
     /** The whole Tray at the default 50° pitch, a d20 at rest in it. */
-    private static final DiceScene.Camera WHOLE_TRAY = new DiceScene.Camera(
+    private static final Camera WHOLE_TRAY = new Camera(
             new Vector3d(0, 5 + 520 * Math.sin(Math.toRadians(50)), -520 * Math.cos(Math.toRadians(50))),
             new Vector3d(0, 5, 0), 32);
-    private static final List<DiceScene.Die> RESTING_D20 =
-            List.of(new DiceScene.Die(DieKind.D20, new Vector3d(0, 10, 0), new Quaterniond()));
+    private static final List<Die> RESTING_D20 =
+            List.of(new Die(DieKind.D20, new Vector3d(0, 10, 0), new Quaterniond()));
 
     @BeforeAll
-    static void startRenderThread() throws Exception {
+    static void startRenderer() throws Exception {
         capture = new CaptureTransport();
-        scene = new DiceScene();
-        renderer = RenderThread.start(capture, scene);
+        renderer = DiceRenderer.start(capture);
         renderer.resize(SIZE, SIZE);
-        unset = capture.take(renderer, () -> {
-            scene.setTray(BuiltInTrays.defaultTray());
-            scene.setDice(RESTING_D20);
-            scene.setCamera(WHOLE_TRAY);
-        }).get(30, TimeUnit.SECONDS);
+        RenderFrame defaultRig = RenderFrame.EMPTY
+                .withTray(BuiltInTrays.defaultTray())
+                .withDice(RESTING_D20)
+                .withCamera(WHOLE_TRAY);
+        unset = capture.take(renderer, defaultRig).get(30, TimeUnit.SECONDS);
     }
 
     @AfterAll
-    static void stopRenderThread() {
+    static void stopRenderer() {
         if (renderer != null) {
             renderer.close();
         }
     }
 
     @Test
-    void aSceneNeverToldALightRigIsLitByStudio() throws Exception {
+    void aFrameNeverToldALightRigIsLitByStudio() throws Exception {
         Still studio = take(LightRig.STUDIO, RESTING_D20, WHOLE_TRAY);
 
         assertThat(differingPixels(studio, unset)).isZero();
@@ -78,7 +76,7 @@ class LightRigSceneTest {
     void everyRigCompilesAndDeliversFrames(LightRig rig) throws Exception {
         Still still = take(rig, RESTING_D20, WHOLE_TRAY);
 
-        assertThat(still.argb(SIZE / 2, SIZE / 2)).isNotEqualTo(DiceScene.BACKGROUND_ARGB);
+        assertThat(still.argb(SIZE / 2, SIZE / 2)).isNotEqualTo(RenderFrame.BACKGROUND_ARGB);
         assertThat(renderer.submit(() -> glGetError()).get(10, TimeUnit.SECONDS)).isEqualTo(GL_NO_ERROR);
     }
 
@@ -110,7 +108,7 @@ class LightRigSceneTest {
         Vector3d shadow = alongKeyToFloor(rig, centre);
         Vector3d mirror = new Vector3d(centre.x(), 0, centre.z()).mul(2).sub(shadow);
         assertThat(shadow.distance(mirror)).as("the shadow lands clear of the Die").isGreaterThan(40);
-        DiceScene.Camera above = topDown(new Vector3d(centre.x(), 0, centre.z()), 420);
+        Camera above = topDown(new Vector3d(centre.x(), 0, centre.z()), 420);
 
         Still still = take(rig, List.of(cube(centre)), above);
 
@@ -130,7 +128,7 @@ class LightRigSceneTest {
         LightRig rig = LightRig.WINDOW;
         Vector3d low = new Vector3d(0, 12, 0);
         Vector3d high = new Vector3d(0, 30, 0);
-        DiceScene.Camera above = new DiceScene.Camera(new Vector3d(45, 300, -0.01), new Vector3d(45, 0, 0), 32);
+        Camera above = new Camera(new Vector3d(45, 300, -0.01), new Vector3d(45, 0, 0), 32);
 
         Still bare = take(rig, List.of(), above);
         int lowEdge = edgeSamples(take(rig, List.of(cube(low)), above), bare, above, alongKeyToFloor(rig, low));
@@ -158,7 +156,7 @@ class LightRigSceneTest {
 
     /** Under the Lamp a Die's pixels lean red; under the Window, blue (Appendix C's warm spot and cool daylight). */
     private static void assertReflectsTheRooms(DiceSet set) throws Exception {
-        DiceScene.Camera close = new DiceScene.Camera(new Vector3d(0, 70, -60), new Vector3d(0, 10, 0), 32);
+        Camera close = new Camera(new Vector3d(0, 70, -60), new Vector3d(0, 10, 0), 32);
         double[] lamp = dieColour(set, LightRig.LAMP, close);
         double[] window = dieColour(set, LightRig.WINDOW, close);
 
@@ -170,16 +168,15 @@ class LightRigSceneTest {
      * The mean RGB of the pixels a d20 in a Dice Set covers. They are found as the pixels that change when the same
      * d20 is drawn in Ivory instead: its shadow on the felt is the same in both, so it doesn't count.
      */
-    private static double[] dieColour(DiceSet set, LightRig rig, DiceScene.Camera camera) throws Exception {
+    private static double[] dieColour(DiceSet set, LightRig rig, Camera camera) throws Exception {
         DiceSet ivory = DiceSetCatalogue.builtIn().find("02-ivory").orElseThrow();
-        Still other = capture.take(renderer, () -> {
-            scene.setDiceSet(ivory);
-            scene.setLightRig(rig);
-            scene.setTray(BuiltInTrays.defaultTray());
-            scene.setDice(RESTING_D20);
-            scene.setCamera(camera);
-        }).get(30, TimeUnit.SECONDS);
-        Still die = capture.take(renderer, () -> scene.setDiceSet(set)).get(30, TimeUnit.SECONDS);
+        RenderFrame base = RenderFrame.EMPTY
+                .withLightRig(rig)
+                .withTray(BuiltInTrays.defaultTray())
+                .withDice(RESTING_D20)
+                .withCamera(camera);
+        Still other = capture.take(renderer, base.withDiceSet(ivory)).get(30, TimeUnit.SECONDS);
+        Still die = capture.take(renderer, base.withDiceSet(set)).get(30, TimeUnit.SECONDS);
         double[] sum = new double[3];
         int count = 0;
         for (int y = 0; y < SIZE; y++) {
@@ -202,7 +199,7 @@ class LightRigSceneTest {
      * 0.25 mm, each taken as the frame's luminance over the bare floor's, counted when it is clearly between the
      * shadow's darkest and fully lit.
      */
-    private static int edgeSamples(Still withCube, Still bare, DiceScene.Camera camera, Vector3dc shadowCentre) {
+    private static int edgeSamples(Still withCube, Still bare, Camera camera, Vector3dc shadowCentre) {
         int samples = 241;
         double[] ratio = new double[samples];
         double darkest = 1;
@@ -228,28 +225,28 @@ class LightRigSceneTest {
     }
 
     /** A d6 (a cube 16 mm across) with its faces square to the world axes, centred on a point. */
-    private static DiceScene.Die cube(Vector3dc centre) {
-        return new DiceScene.Die(DieKind.D6, centre, new Quaterniond());
+    private static Die cube(Vector3dc centre) {
+        return new Die(DieKind.D6, centre, new Quaterniond());
     }
 
     /** Straight down on a floor point from a height. */
-    private static DiceScene.Camera topDown(Vector3dc target, double height) {
-        return new DiceScene.Camera(new Vector3d(target.x(), height, target.z() - 0.01), target, 32);
+    private static Camera topDown(Vector3dc target, double height) {
+        return new Camera(new Vector3d(target.x(), height, target.z() - 0.01), target, 32);
     }
 
     /** Draws the default Tray under a rig, with some Dice, from a camera. */
-    private static Still take(LightRig rig, List<DiceScene.Die> dice, DiceScene.Camera camera) throws Exception {
-        return capture.take(renderer, () -> {
-            scene.setDiceSet(DiceSetCatalogue.builtIn().fallback());
-            scene.setLightRig(rig);
-            scene.setTray(BuiltInTrays.defaultTray());
-            scene.setDice(dice);
-            scene.setCamera(camera);
-        }).get(30, TimeUnit.SECONDS);
+    private static Still take(LightRig rig, List<Die> dice, Camera camera) throws Exception {
+        RenderFrame frame = RenderFrame.EMPTY
+                .withDiceSet(DiceSetCatalogue.builtIn().fallback())
+                .withLightRig(rig)
+                .withTray(BuiltInTrays.defaultTray())
+                .withDice(dice)
+                .withCamera(camera);
+        return capture.take(renderer, frame).get(30, TimeUnit.SECONDS);
     }
 
-    /** The luminance (0..255) of the pixel a world point lands on, projected as {@link DiceScene} projects. */
-    private static double luminance(Still still, DiceScene.Camera camera, Vector3dc world) {
+    /** The luminance (0..255) of the pixel a world point lands on, projected as {@link DiceRenderer} projects. */
+    private static double luminance(Still still, Camera camera, Vector3dc world) {
         Matrix4d viewProjection = new Matrix4d().perspective(Math.toRadians(camera.fovYDegrees()), 1, 1, 2000)
                 .lookAt(camera.eye(), camera.target(), new Vector3d(0, 1, 0));
         Vector4d clip = new Vector4d(world, 1).mul(viewProjection);

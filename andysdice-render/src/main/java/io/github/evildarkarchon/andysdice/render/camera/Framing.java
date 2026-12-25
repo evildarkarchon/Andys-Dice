@@ -2,7 +2,7 @@ package io.github.evildarkarchon.andysdice.render.camera;
 
 import io.github.evildarkarchon.andysdice.core.simulation.OutlinePoint;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Die;
 import java.util.List;
 import org.joml.Vector3d;
 
@@ -102,18 +102,18 @@ public record Framing(double halfWidth, double halfDepth, double wallHeight) {
      * @param aspect the view's width over its height
      * @return the close-up, or {@link #wholeTray} if there are no Dice
      */
-    public CameraPose resting(List<DiceScene.Die> dice, double aspect) {
+    public CameraPose resting(List<Die> dice, double aspect) {
         checkAspect(aspect);
         if (dice.isEmpty()) {
             return wholeTray(aspect);
         }
         Vector3d centre = new Vector3d();
-        for (DiceScene.Die die : dice) {
+        for (Die die : dice) {
             centre.add(die.position());
         }
         centre.div(dice.size());
         double radius = MIN_REST_RADIUS_MM;
-        for (DiceScene.Die die : dice) {
+        for (Die die : dice) {
             radius = Math.max(radius, die.position().distance(centre) + die.kind().inradius() * DIE_RADII);
         }
         double halfVertical = Math.toRadians(CameraPose.FOV_Y_DEGREES / 2);

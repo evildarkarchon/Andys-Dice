@@ -42,7 +42,7 @@ final class GlMesh {
      * @param kind the Die Kind
      */
     GlMesh(DieKind kind) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         int[] indices = DieMesh.of(kind).indices();
         indexCount = indices.length;
         vertexArray = glGenVertexArrays();
@@ -83,7 +83,7 @@ final class GlMesh {
 
     /** Deletes the GPU objects. */
     void delete() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         glDeleteBuffers(elements);
         glDeleteBuffers(vertices);
         glDeleteVertexArrays(vertexArray);

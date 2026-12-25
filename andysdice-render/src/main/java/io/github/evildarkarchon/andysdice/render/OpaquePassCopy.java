@@ -62,7 +62,7 @@ final class OpaquePassCopy {
      * @param frameHeight its height
      */
     void copy(int frameWidth, int frameHeight) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         int drawFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int readFramebuffer = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
         if (framebuffer == 0 || frameWidth != width || frameHeight != height) {
@@ -90,7 +90,7 @@ final class OpaquePassCopy {
 
     /** Deletes the texture and its framebuffer, if they were ever made. */
     void delete() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (framebuffer != 0) {
             glDeleteFramebuffers(framebuffer);
             glDeleteTextures(texture);

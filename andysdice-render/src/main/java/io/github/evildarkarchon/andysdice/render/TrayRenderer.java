@@ -115,7 +115,7 @@ final class TrayRenderer {
      * @param rawShadowUnit the unit it binds the raw shadow map to
      */
     void init(int shadowUnit, int rawShadowUnit) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         program = Shaders.program("tray.vert", "tray.frag");
         viewProjectionUniform = glGetUniformLocation(program, "uViewProjection");
         eyeUniform = glGetUniformLocation(program, "uEye");
@@ -139,7 +139,7 @@ final class TrayRenderer {
      * @param next the Tray whose walls to draw
      */
     void drawCasters(Tray next) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (!next.equals(tray)) {
             rebuild(next);
         }
@@ -159,8 +159,8 @@ final class TrayRenderer {
      * @param shadowTaps the PCSS taps the Quality Preset filters the shadow with
      */
     void draw(Tray next, float[] viewProjection, Vector3dc eye, LightRig rig, LightView lightView,
-            List<DiceScene.Die> dice, int shadowTaps) {
-        RenderThread.checkRenderThread();
+            List<Die> dice, int shadowTaps) {
+        DiceRenderer.checkRenderThread();
         if (!next.equals(tray)) {
             rebuild(next);
         }
@@ -171,7 +171,7 @@ final class TrayRenderer {
         int count = Math.min(dice.size(), MAX_DICE);
         float[] spheres = new float[4 * MAX_DICE];
         for (int i = 0; i < count; i++) {
-            DiceScene.Die die = dice.get(i);
+            Die die = dice.get(i);
             spheres[4 * i] = (float) die.position().x();
             spheres[4 * i + 1] = (float) die.position().y();
             spheres[4 * i + 2] = (float) die.position().z();
@@ -259,7 +259,7 @@ final class TrayRenderer {
 
     /** Deletes every GL object. */
     void dispose() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         deleteParts();
         textures.values().forEach(t -> glDeleteTextures(t));
         textures.clear();

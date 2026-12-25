@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Die;
 import java.util.List;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -23,8 +23,8 @@ class TrayCameraTest {
 
     private static final double ASPECT = 1.6;
     private static final Framing FOOTPRINT = Framing.of(TrayGeometry.rectangle(15, 10, 3));
-    private static final List<DiceScene.Die> ONE_DIE =
-            List.of(new DiceScene.Die(DieKind.D6, new Vector3d(30, 8, -20), new Quaterniond()));
+    private static final List<Die> ONE_DIE =
+            List.of(new Die(DieKind.D6, new Vector3d(30, 8, -20), new Quaterniond()));
 
     private PlaybackClock clock;
     private boolean reducedMotion;

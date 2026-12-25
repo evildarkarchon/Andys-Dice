@@ -86,7 +86,7 @@ final class LightUniforms {
         vector(fillDirection, rig.fillDirection());
         vector(fillColour, rig.fillColour());
         glUniform1i(environment, rig.room());
-        glUniformMatrix4fv(lightViewProjection, false, DiceScene.columns(view.viewProjection()));
+        glUniformMatrix4fv(lightViewProjection, false, DiceRenderer.columns(view.viewProjection()));
         glUniform1f(shadowBias, view.perspective() ? PERSPECTIVE_BIAS_MM : ORTHOGRAPHIC_BIAS_MM);
         glUniform1i(lightPerspective, view.perspective() ? 1 : 0);
         glUniform2f(lightNearFar, (float) view.near(), (float) view.far());

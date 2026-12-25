@@ -49,7 +49,7 @@ final class DiceSetUniforms {
      * @param swirlUnit the texture unit for the swirl volume; not one of the atlas's
      */
     DiceSetUniforms(int program, int swirlUnit) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         this.swirlUnit = swirlUnit;
         base = glGetUniformLocation(program, "uBase");
         roughness = glGetUniformLocation(program, "uRough");

@@ -31,8 +31,7 @@ class DiceSetLookTest {
     private static final int SIZE = 128;
 
     private static CaptureTransport capture;
-    private static DiceScene scene;
-    private static RenderThread renderer;
+    private static DiceRenderer renderer;
 
     /** Spec Appendix B's opaque looks, each with a built-in Dice Set that has it. */
     enum Look {
@@ -54,15 +53,14 @@ class DiceSetLookTest {
     }
 
     @BeforeAll
-    static void startRenderThread() {
+    static void startRenderer() {
         capture = new CaptureTransport();
-        scene = new DiceScene();
-        renderer = RenderThread.start(capture, scene);
+        renderer = DiceRenderer.start(capture);
         renderer.resize(SIZE, SIZE);
     }
 
     @AfterAll
-    static void stopRenderThread() {
+    static void stopRenderer() {
         if (renderer != null) {
             renderer.close();
         }
@@ -93,7 +91,7 @@ class DiceSetLookTest {
         Still still = draw(look.diceSet(), DieKind.D20);
 
         assertThat(still.argb(SIZE / 2, SIZE / 2)).as("the die covers the centre")
-                .isNotEqualTo(DiceScene.BACKGROUND_ARGB);
+                .isNotEqualTo(RenderFrame.BACKGROUND_ARGB);
         int error = renderer.submit(() -> glGetError()).get(10, TimeUnit.SECONDS);
         assertThat(error).as("GL error after drawing %s", look).isEqualTo(GL_NO_ERROR);
     }
@@ -167,19 +165,19 @@ class DiceSetLookTest {
 
     private static int bakedAfterDrawing(DiceSet set) throws Exception {
         draw(set, DieKind.D8);
-        return renderer.submit(() -> scene.bakedSwirls()).get(10, TimeUnit.SECONDS);
+        return renderer.submit(renderer::bakedSwirls).get(10, TimeUnit.SECONDS);
     }
 
     @Test
     void twoDiceOfASwirledSetDoNotMatch() throws Exception {
         DiceSet vortex = Look.SWIRL.diceSet();
         // Two d6s side by side, posed alike: only their offsets into the swirl differ.
-        Still still = capture.take(renderer, () -> {
-            scene.setDiceSet(vortex);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 30, 60), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(DieKind.D6, new Vector3d(-10, 0, 0), new Quaterniond()),
-                    new DiceScene.Die(DieKind.D6, new Vector3d(10, 0, 0), new Quaterniond())));
-        }).get(10, TimeUnit.SECONDS);
+        RenderFrame frame = RenderFrame.EMPTY
+                .withDiceSet(vortex)
+                .withCamera(new Camera(new Vector3d(0, 30, 60), new Vector3d(), 32))
+                .withDice(List.of(new Die(DieKind.D6, new Vector3d(-10, 0, 0), new Quaterniond()),
+                        new Die(DieKind.D6, new Vector3d(10, 0, 0), new Quaterniond())));
+        Still still = capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
 
         int differing = 0;
         int covered = 0;
@@ -187,7 +185,7 @@ class DiceSetLookTest {
             for (int x = 0; x < SIZE / 2; x++) {
                 int left = still.argb(x, y);
                 int right = still.argb(x + SIZE / 2, y);
-                if (left == DiceScene.BACKGROUND_ARGB || right == DiceScene.BACKGROUND_ARGB) {
+                if (left == RenderFrame.BACKGROUND_ARGB || right == RenderFrame.BACKGROUND_ARGB) {
                     continue;
                 }
                 covered++;
@@ -221,12 +219,12 @@ class DiceSetLookTest {
 
     /** Draws one Die of a kind in a Dice Set, filling most of the frame, and captures it. */
     private static Still draw(DiceSet set, DieKind kind) throws Exception {
-        return capture.take(renderer, () -> {
-            scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 25, -40), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(kind, new Vector3d(),
-                    new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
-        }).get(10, TimeUnit.SECONDS);
+        RenderFrame frame = RenderFrame.EMPTY
+                .withDiceSet(set)
+                .withCamera(new Camera(new Vector3d(0, 25, -40), new Vector3d(), 32))
+                .withDice(List.of(new Die(kind, new Vector3d(),
+                        new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
+        return capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
     }
 
     private static DiceSet withSwirlAmount(DiceSet set, double amount) {
@@ -244,7 +242,7 @@ class DiceSetLookTest {
             for (int x = 0; x < SIZE; x++) {
                 int p = a.argb(x, y);
                 int q = b.argb(x, y);
-                if (p == DiceScene.BACKGROUND_ARGB && q == DiceScene.BACKGROUND_ARGB) {
+                if (p == RenderFrame.BACKGROUND_ARGB && q == RenderFrame.BACKGROUND_ARGB) {
                     continue;
                 }
                 covered++;
@@ -268,7 +266,7 @@ class DiceSetLookTest {
 
     /** The Die's pixels' luminances (Rec. 709 weights on the stored bytes), 0..255, sorted. */
     private static double[] luminances(Still still) {
-        return Arrays.stream(still.pixels()).filter(argb -> argb != DiceScene.BACKGROUND_ARGB)
+        return Arrays.stream(still.pixels()).filter(argb -> argb != RenderFrame.BACKGROUND_ARGB)
                 .mapToDouble(argb -> 0.2126 * ((argb >> 16) & 0xff) + 0.7152 * ((argb >> 8) & 0xff)
                         + 0.0722 * (argb & 0xff))
                 .sorted().toArray();

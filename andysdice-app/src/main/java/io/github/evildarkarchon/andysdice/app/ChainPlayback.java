@@ -5,7 +5,7 @@ import io.github.evildarkarchon.andysdice.core.geometry.NumberingRotation;
 import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
 import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Die;
 import io.github.evildarkarchon.andysdice.render.Pickup;
 import io.github.evildarkarchon.andysdice.render.ThrowPlayback;
 import io.github.evildarkarchon.andysdice.render.camera.CameraScript;
@@ -56,9 +56,9 @@ final class ChainPlayback {
     /** When each Throw's Release is, on the chain's timeline. */
     private final double[] starts;
     /** Where every Die lies as each Throw starts; null for a Die no Throw has moved yet. */
-    private final List<List<DiceScene.Die>> lyingAtStart;
+    private final List<List<Die>> lyingAtStart;
     /** Each Throw's Dice at its Release, in its thrown order: where the pickup before it lifts them to. */
-    private final List<List<DiceScene.Die>> releases;
+    private final List<List<Die>> releases;
     private final double restTime;
     private final CameraScript cameraScript;
 
@@ -74,10 +74,10 @@ final class ChainPlayback {
         List<PlannedThrow> chain = plan.throwChain();
         List<List<DieKind>> kinds = new ArrayList<>(chain.size());
         List<ThrowPlayback> playbacks = new ArrayList<>(chain.size());
-        List<List<DiceScene.Die>> lying = new ArrayList<>(chain.size());
-        List<List<DiceScene.Die>> released = new ArrayList<>(chain.size());
+        List<List<Die>> lying = new ArrayList<>(chain.size());
+        List<List<Die>> released = new ArrayList<>(chain.size());
         starts = new double[chain.size()];
-        DiceScene.Die[] now = new DiceScene.Die[plan.dice().size()];
+        Die[] now = new Die[plan.dice().size()];
         double start = 0;
         // Out to the whole Tray as the first Throw starts, from wherever the last Roll left the camera.
         List<CameraScript.Cue> cues = new ArrayList<>();
@@ -97,7 +97,7 @@ final class ChainPlayback {
             // The Recording's last sample is where each thrown Die lies from then on (sleeping Dice don't move).
             // Read it well past the end: duration() is a float, and reading at it can land a hair short of the
             // last sample and interpolate, so the Die would jump by a rounding error when the next Throw starts.
-            List<DiceScene.Die> ended = playback.diceAt(planned.recording().duration() + 1);
+            List<Die> ended = playback.diceAt(planned.recording().duration() + 1);
             for (int slot = 0; slot < ended.size(); slot++) {
                 now[planned.thrown().get(slot)] = ended.get(slot);
             }
@@ -228,7 +228,7 @@ final class ChainPlayback {
      * @return one Die per planned Die, in the plan's Die order, in the renderer's mm
      * @see #diceAt(double, boolean)
      */
-    List<DiceScene.Die> diceAt(double time) {
+    List<Die> diceAt(double time) {
         return diceAt(time, false);
     }
 
@@ -243,19 +243,19 @@ final class ChainPlayback {
      *                      (spec §3.2); nothing else changes
      * @return one Die per planned Die, in the plan's Die order, in the renderer's mm
      */
-    List<DiceScene.Die> diceAt(double time, boolean reducedMotion) {
+    List<Die> diceAt(double time, boolean reducedMotion) {
         int k = throwAt(time);
         PlannedThrow playing = plan.throwChain().get(k);
-        List<DiceScene.Die> dice = new ArrayList<>(lyingAtStart.get(k));
-        List<DiceScene.Die> moving = throwPlaybacks.get(k).diceAt(time - starts[k]);
+        List<Die> dice = new ArrayList<>(lyingAtStart.get(k));
+        List<Die> moving = throwPlaybacks.get(k).diceAt(time - starts[k]);
         for (int slot = 0; slot < moving.size(); slot++) {
             dice.set(playing.thrown().get(slot), moving.get(slot));
         }
         // The pickup sits at the end of the gap before the next Throw, after the camera has eased out.
         if (k + 1 < starts.length && time >= starts[k + 1] - Pickup.SECONDS) {
             PlannedThrow next = plan.throwChain().get(k + 1);
-            List<DiceScene.Die> lying = lyingAtStart.get(k + 1);
-            List<DiceScene.Die> release = releases.get(k + 1);
+            List<Die> lying = lyingAtStart.get(k + 1);
+            List<Die> release = releases.get(k + 1);
             double pickupTime = time - (starts[k + 1] - Pickup.SECONDS);
             for (int slot = 0; slot < next.thrown().size(); slot++) {
                 int die = next.thrown().get(slot);

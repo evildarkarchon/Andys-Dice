@@ -16,8 +16,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.DoubleConsumer;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -31,7 +36,7 @@ import org.joml.Vector3d;
  * built-in Dice Set in each built-in Tray under each Light Rig, from both of the camera's shots) at Medium, measures
  * the dearest few again over more frames, takes the dearest of those, and then draws that one at every preset. Before
  * the search it draws for a second or two uncounted, so the GPU is at its working clocks. A scene's time is the median of its frames' GPU times, measured
- * by the render thread's own timer queries ({@link RenderThread#setOnGpuTime}); the bench never opens a timer query of
+ * by the renderer's own timer queries ({@link DiceRenderer#setOnGpuTime}); the bench never opens a timer query of
  * its own, since time-elapsed queries can't nest.
  *
  * <p>Frames are drawn back to back, as fast as the render thread will take them, so the GPU runs at its working
@@ -80,6 +85,9 @@ public final class GpuBench {
     private static final double ASPECT = (double) WIDTH_PX / HEIGHT_PX;
     // How long any one frame's GPU time may take to come back before the bench gives up.
     private static final long FRAME_TIMEOUT_SECONDS = 30;
+    // Bounded wait slice while awaiting timed frames so render-thread death is noticed promptly without attaching a
+    // permanent completion stage to DiceRenderer.stopped().
+    private static final long STOP_CHECK_MILLIS = 50;
 
     /** Which of the camera's two framings a scene is seen in (#46). */
     public enum Shot {
@@ -109,7 +117,7 @@ public final class GpuBench {
          *
          * @return the whole-Tray shot or the close-up on {@link #dice()}
          */
-        public DiceScene.Camera camera() {
+        public Camera camera() {
             Framing framing = Framing.of(look.tray().geometry());
             return (shot == Shot.WHOLE_TRAY ? framing.wholeTray(ASPECT) : framing.resting(dice(), ASPECT)).camera();
         }
@@ -275,44 +283,44 @@ public final class GpuBench {
      *
      * @return {@value RollExpressionCaps#MAX_DICE_PER_THROW} Dice, in mm
      */
-    public static List<DiceScene.Die> dice() {
+    public static List<Die> dice() {
         DieKind[] kinds = DieKind.values();
         int count = RollExpressionCaps.MAX_DICE_PER_THROW;
         int rows = (count + COLUMNS - 1) / COLUMNS;
-        List<DiceScene.Die> dice = new ArrayList<>(count);
+        List<Die> dice = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             DieKind kind = kinds[i % kinds.length];
             double x = (i % COLUMNS - (COLUMNS - 1) / 2.0) * SPACING_X_MM;
             double z = (i / COLUMNS - (rows - 1) / 2.0) * SPACING_Z_MM;
             Quaterniond orientation = new Quaterniond().rotationY(Math.toRadians(i * YAW_STEP_DEGREES))
                     .mul(Gallery.orientation(kind, Gallery.Pose.FACE_UP));
-            dice.add(new DiceScene.Die(kind, new Vector3d(x, kind.inradius(), z), orientation));
+            dice.add(new Die(kind, new Vector3d(x, kind.inradius(), z), orientation));
         }
         return List.copyOf(dice);
     }
 
     /**
-     * Runs the whole GPU bench on a running render thread drawing {@code scene}: the search at Medium over every
-     * candidate, the dearest {@value #FINALISTS} again, then the dearest of those at every preset. It sizes the render target to {@value #WIDTH_PX} ×
-     * {@value #HEIGHT_PX}, sets the scene's Dice, Dice Set, Tray, Light Rig, camera and preset as it goes, and takes
-     * over the render thread's GPU-time listener (left unset when it returns). Blocks the caller, which must not be
-     * the render thread (nor, in the app, the JavaFX thread, which presents the frames).
+     * Runs the whole GPU bench on a running {@link DiceRenderer}: the search at Medium over every candidate, the
+     * dearest {@value #FINALISTS} again, then the dearest of those at every preset. It sizes the render target to
+     * {@value #WIDTH_PX} × {@value #HEIGHT_PX}, hands each candidate's Dice, Look, camera and preset over as one
+     * {@link RenderFrame}, temporarily swaps in its own GPU-time listener and restores whatever listener was
+     * registered before when it returns. Blocks the caller, which must not be the render thread (nor, in the app,
+     * the JavaFX thread, which presents the frames).
      *
-     * @param renderer the running render thread
-     * @param scene the scene it draws
+     * @param renderer the running renderer
      * @return what the bench found
-     * @throws IllegalStateException if a frame's time didn't come back in time
+     * @throws NullPointerException if {@code renderer} is {@code null}
+     * @throws IllegalStateException if a frame's time didn't come back in time or the render thread stopped
      */
-    public static Report run(RenderThread renderer, DiceScene scene) {
-        return run(renderer, scene, scenes(), RAMP_FRAMES, WARM_UP_FRAMES, SEARCH_FRAMES, MEASURE_FRAMES);
+    public static Report run(DiceRenderer renderer) {
+        return run(renderer, scenes(), RAMP_FRAMES, WARM_UP_FRAMES, SEARCH_FRAMES, MEASURE_FRAMES);
     }
 
     /**
-     * {@link #run(RenderThread, DiceScene)} over given candidates and frame counts, for tests (CI's software
-     * rasteriser takes a good fraction of a second per 1080p frame).
+     * {@link #run(DiceRenderer)} over given candidates and frame counts, for tests (CI's software rasteriser takes a
+     * good fraction of a second per 1080p frame).
      *
-     * @param renderer the running render thread
-     * @param scene the scene it draws
+     * @param renderer the running renderer
      * @param candidates the scenes to search
      * @param rampFrames frames drawn uncounted before the search, while the GPU comes up to its working clocks
      * @param warmUpFrames frames drawn uncounted after each change of scene or preset
@@ -320,69 +328,172 @@ public final class GpuBench {
      * @param measureFrames frames counted for each finalist at Medium and for the dearest at the other presets
      * @return what the bench found
      */
-    static Report run(RenderThread renderer, DiceScene scene, List<Scene> candidates, int rampFrames,
-            int warmUpFrames, int searchFrames, int measureFrames) {
-        renderer.resize(WIDTH_PX, HEIGHT_PX);
-        scene.setDice(dice());
-        // Thrown away: an idle GPU takes a moment to clock up, and the first candidate measured would otherwise look
-        // dearer than it is (the bench once picked a whole-Tray shot at 0.66 ms that re-measured at 0.38).
-        measure(renderer, scene, candidates.getFirst(), BUDGETED_PRESET, 0, rampFrames);
-        List<GpuTime> search = new ArrayList<>();
-        for (Scene candidate : candidates) {
-            search.add(measure(renderer, scene, candidate, BUDGETED_PRESET, warmUpFrames, searchFrames));
+    static Report run(DiceRenderer renderer, List<Scene> candidates, int rampFrames, int warmUpFrames,
+            int searchFrames, int measureFrames) {
+        Objects.requireNonNull(renderer, "renderer");
+        Objects.requireNonNull(candidates, "candidates");
+        if (candidates.isEmpty()) {
+            throw new IllegalArgumentException("no scene was measured");
         }
-        // The search's short medians are a few hundredths apart at the top, about the run-to-run noise, so the
-        // dearest few are measured again over many more frames and the dearest of those is the scene.
-        GpuTime dearest = null;
-        for (GpuTime finalist : search.stream().sorted(Comparator.comparingDouble(GpuTime::millis).reversed())
-                .limit(FINALISTS).toList()) {
-            GpuTime again = measure(renderer, scene, finalist.scene(), BUDGETED_PRESET, warmUpFrames, measureFrames);
-            if (dearest == null || again.millis() > dearest.millis()) {
-                dearest = again;
-            }
-        }
-        Map<QualityPreset, GpuTime> byPreset = new EnumMap<>(QualityPreset.class);
-        byPreset.put(BUDGETED_PRESET, dearest);
-        for (QualityPreset preset : QualityPreset.values()) {
-            if (preset != BUDGETED_PRESET) {
-                byPreset.put(preset, measure(renderer, scene, dearest.scene(), preset, warmUpFrames, measureFrames));
-            }
-        }
-        return new Report(search, byPreset);
-    }
-
-    /** Draws one scene at one preset and times it: {@code warmUp} frames uncounted, then {@code frames} counted. */
-    private static GpuTime measure(RenderThread renderer, DiceScene scene, Scene candidate, QualityPreset preset,
-            int warmUp, int frames) {
-        scene.setLookAndCamera(candidate.look(), candidate.camera());
-        scene.setQualityPreset(preset);
-        // Set before the first frame of the scene is drawn; the warm-up's times are dropped below, which also drops
-        // any late result of a frame drawn before the change.
-        List<Double> times = new CopyOnWriteArrayList<>();
-        renderer.setOnGpuTime(times::add);
+        List<Die> benchDice = dice();
+        DoubleConsumer previous = renderer.swapGpuTimeListener(null);
         try {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FRAME_TIMEOUT_SECONDS);
-            int wanted = warmUp + frames;
-            while (times.size() < wanted) {
-                if (System.nanoTime() > deadline) {
-                    throw new IllegalStateException("the GPU bench timed " + times.size() + " of " + wanted
-                            + " frames of " + candidate.describe() + " in " + FRAME_TIMEOUT_SECONDS + " s");
-                }
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new IllegalStateException("the GPU bench was interrupted");
-                }
-                // Asked for over and over, so the render thread draws back to back. Requests coalesce into one
-                // pending frame and one pending wake-up, so none pile up; Thread.sleep would be no help, as on
-                // Windows it may sleep a whole 15.6 ms timer tick.
-                renderer.requestFrame();
-                Thread.onSpinWait();
+            renderer.resize(WIDTH_PX, HEIGHT_PX);
+            if (rampFrames > 0) {
+                // Thrown away: an idle GPU takes a moment to clock up, and the first candidate measured would
+                // otherwise look dearer than it is.
+                measure(renderer, benchDice, candidates.getFirst(), BUDGETED_PRESET, 0, rampFrames);
             }
+            List<GpuTime> search = new ArrayList<>();
+            for (Scene candidate : candidates) {
+                search.add(measure(renderer, benchDice, candidate, BUDGETED_PRESET, warmUpFrames, searchFrames));
+            }
+            GpuTime dearest = null;
+            for (GpuTime finalist : search.stream().sorted(Comparator.comparingDouble(GpuTime::millis).reversed())
+                    .limit(FINALISTS).toList()) {
+                GpuTime again = measure(renderer, benchDice, finalist.scene(), BUDGETED_PRESET, warmUpFrames,
+                        measureFrames);
+                if (dearest == null || again.millis() > dearest.millis()) {
+                    dearest = again;
+                }
+            }
+            Map<QualityPreset, GpuTime> byPreset = new EnumMap<>(QualityPreset.class);
+            byPreset.put(BUDGETED_PRESET, dearest);
+            for (QualityPreset preset : QualityPreset.values()) {
+                if (preset != BUDGETED_PRESET) {
+                    byPreset.put(preset, measure(renderer, benchDice, dearest.scene(), preset, warmUpFrames,
+                            measureFrames));
+                }
+            }
+            return new Report(search, byPreset);
         } finally {
             renderer.setOnGpuTime(null);
+            drainAndRestoreGpuTimeListener(renderer, previous);
         }
-        // A snapshot: the render thread may still be adding a result it began handing over before the listener was
-        // unset.
-        return GpuTime.of(candidate, preset, List.copyOf(times).subList(warmUp, warmUp + frames));
+    }
+
+    /**
+     * Draws one scene at one preset on {@link DiceRenderer} and times it: {@code warmUp} frames uncounted, then
+     * {@code frames} counted, using {@link DiceRenderer#continuousFrames()} so the caller thread awaits a future
+     * without spinning.
+     */
+    private static GpuTime measure(DiceRenderer renderer, List<Die> dice, Scene candidate, QualityPreset preset,
+            int warmUp, int frames) {
+        RenderFrame frame = RenderFrame.EMPTY
+                .withDice(dice)
+                .withLook(candidate.look())
+                .withCamera(candidate.camera())
+                .withQualityPreset(preset);
+        int wanted = warmUp + frames;
+        List<Double> collected = new ArrayList<>(wanted);
+        AtomicInteger seen = new AtomicInteger();
+        CompletableFuture<List<Double>> done = new CompletableFuture<>();
+        DoubleConsumer prior = renderer.swapGpuTimeListener(ms -> {
+            if (done.isDone()) {
+                return;
+            }
+            collected.add(ms);
+            if (seen.incrementAndGet() >= wanted) {
+                done.complete(List.copyOf(collected.subList(warmUp, wanted)));
+            }
+        });
+        try {
+            renderer.render(frame);
+            try (AutoCloseable _ = renderer.continuousFrames()) {
+                return GpuTime.of(candidate, preset, awaitFrames(renderer, done, candidate, seen, wanted));
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("stopping continuous frames failed", e);
+            }
+        } finally {
+            renderer.swapGpuTimeListener(prior);
+        }
+    }
+
+    /** Waits for {@code done} in bounded slices so renderer death wakes promptly without retaining a stopped() hook. */
+    private static List<Double> awaitFrames(DiceRenderer renderer, CompletableFuture<List<Double>> done,
+            Scene candidate, AtomicInteger seen, int wanted) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FRAME_TIMEOUT_SECONDS);
+        while (true) {
+            if (!done.isDone() && renderer.isStopped()) {
+                throw rendererStopped(renderer);
+            }
+            long remainingNanos = deadline - System.nanoTime();
+            if (remainingNanos <= 0) {
+                throw new IllegalStateException("the GPU bench timed " + seen.get() + " of " + wanted
+                        + " frames of " + candidate.describe() + " in " + FRAME_TIMEOUT_SECONDS + " s");
+            }
+            long waitNanos = Math.min(remainingNanos, TimeUnit.MILLISECONDS.toNanos(STOP_CHECK_MILLIS));
+            try {
+                return done.get(waitNanos, TimeUnit.NANOSECONDS);
+            } catch (TimeoutException ignored) {
+                if (renderer.isStopped()) {
+                    throw rendererStopped(renderer);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("the GPU bench was interrupted", e);
+            } catch (ExecutionException e) {
+                switch (e.getCause()) {
+                    case RuntimeException cause -> throw cause;
+                    case Error cause -> throw cause;
+                    default -> throw new IllegalStateException("the GPU bench failed", e.getCause());
+                }
+            }
+        }
+    }
+
+    /** Extracts the exact failure cause from an already-completed {@link DiceRenderer#stopped()} stage. */
+    private static RuntimeException rendererStopped(DiceRenderer renderer) {
+        try {
+            renderer.stopped().toCompletableFuture().getNow(null);
+            return new IllegalStateException("the render thread stopped");
+        } catch (CompletionException e) {
+            switch (e.getCause()) {
+                case RuntimeException cause -> throw cause;
+                case Error cause -> throw cause;
+                default -> {
+                    return new IllegalStateException("the render thread stopped", e.getCause());
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears any pending bench frame request, finishes and drops in-flight bench timer queries on the render thread,
+     * and restores {@code previous} inside that same render-thread barrier so no bench timing can leak to it.
+     */
+    private static void drainAndRestoreGpuTimeListener(DiceRenderer renderer, DoubleConsumer previous) {
+        CompletableFuture<Void> barrier = renderer.submit(() -> {
+            renderer.drainAndRestoreGpuTimeListener(previous);
+            return null;
+        });
+        boolean interrupted = Thread.interrupted();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FRAME_TIMEOUT_SECONDS);
+            while (true) {
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    renderer.swapGpuTimeListener(previous);
+                    return;
+                }
+                try {
+                    barrier.get(remainingNanos, TimeUnit.NANOSECONDS);
+                    return;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException | TimeoutException ignored) {
+                    // Don't mask an active bench failure if the render thread has already died or stalled.
+                    renderer.swapGpuTimeListener(previous);
+                    return;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     /**
@@ -393,11 +504,10 @@ public final class GpuBench {
      */
     public static void main(String[] args) {
         PacingTransport nowhere = new PacingTransport();
-        DiceScene scene = new DiceScene();
         Report report;
-        try (RenderThread renderer = RenderThread.start(nowhere, scene)) {
+        try (DiceRenderer renderer = DiceRenderer.start(nowhere)) {
             System.out.println("GPU bench on " + renderer.driver());
-            report = run(renderer, scene);
+            report = run(renderer);
         } catch (GlUnavailableException e) {
             System.err.println(e.getMessage());
             System.exit(1);

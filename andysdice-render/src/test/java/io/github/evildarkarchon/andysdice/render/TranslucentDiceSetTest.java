@@ -13,7 +13,6 @@ import java.util.concurrent.TimeUnit;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -34,28 +33,20 @@ class TranslucentDiceSetTest {
     private static final int BLUE_BACKDROP = 0xff1828a0;
 
     private static CaptureTransport capture;
-    private static DiceScene scene;
-    private static RenderThread renderer;
+    private static DiceRenderer renderer;
 
     @BeforeAll
-    static void startRenderThread() {
+    static void startRenderer() {
         capture = new CaptureTransport();
-        scene = new DiceScene();
-        renderer = RenderThread.start(capture, scene);
+        renderer = DiceRenderer.start(capture);
         renderer.resize(SIZE, SIZE);
     }
 
     @AfterAll
-    static void stopRenderThread() {
+    static void stopRenderer() {
         if (renderer != null) {
             renderer.close();
         }
-    }
-
-    @AfterEach
-    void restoreTheScene() {
-        scene.setClearColour(DiceScene.BACKGROUND_ARGB);
-        scene.setVolumeSteps(DiceScene.DEFAULT_VOLUME_STEPS);
     }
 
     @ParameterizedTest
@@ -74,7 +65,7 @@ class TranslucentDiceSetTest {
         Still still = draw(set, DieKind.D20);
 
         assertThat(still.argb(SIZE / 2, SIZE / 2)).as("the die covers the centre")
-                .isNotEqualTo(DiceScene.BACKGROUND_ARGB);
+                .isNotEqualTo(RenderFrame.BACKGROUND_ARGB);
         int error = renderer.submit(() -> glGetError()).get(10, TimeUnit.SECONDS);
         assertThat(error).as("GL error after drawing %s", identity).isEqualTo(GL_NO_ERROR);
     }
@@ -113,12 +104,12 @@ class TranslucentDiceSetTest {
     @Test
     void theVolumeMarchsSampleCountIsALever() throws Exception {
         DiceSet nebula = DiceSetCatalogue.builtIn().find("14-nebula").orElseThrow();
+        RenderFrame base = frame(nebula, DieKind.D20);
 
-        Still eight = draw(nebula, DieKind.D20);
-        scene.setVolumeSteps(1);
-        Still one = draw(nebula, DieKind.D20);
-        scene.setVolumeSteps(DiceScene.DEFAULT_VOLUME_STEPS);
-        Still eightAgain = draw(nebula, DieKind.D20);
+        Still eight = capture.take(renderer, base).get(10, TimeUnit.SECONDS);
+        Still one = capture.take(renderer, base.withVolumeSteps(1)).get(10, TimeUnit.SECONDS);
+        Still eightAgain = capture.take(renderer, base.withVolumeSteps(RenderFrame.DEFAULT_VOLUME_STEPS))
+                .get(10, TimeUnit.SECONDS);
 
         // Fewer samples see fewer of Nebula's clouds and glitter flakes inside the body (on the dev GPU, a third of
         // the frame changes).
@@ -127,20 +118,24 @@ class TranslucentDiceSetTest {
         assertThat(changed(eight, eightAgain)).as("the same count draws the same").isZero();
     }
 
+    /** A frame with one Die of a kind in a Dice Set over the default backdrop, filling most of the frame. */
+    private static RenderFrame frame(DiceSet set, DieKind kind) {
+        return RenderFrame.EMPTY
+                .withDiceSet(set)
+                .withCamera(new Camera(new Vector3d(0, 25, -40), new Vector3d(), 32))
+                .withDice(List.of(new Die(kind, new Vector3d(),
+                        new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
+    }
+
     /** Draws one Die of a kind in a Dice Set over the default backdrop, filling most of the frame. */
     private static Still draw(DiceSet set, DieKind kind) throws Exception {
-        return capture.take(renderer, () -> {
-            scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 25, -40), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(kind, new Vector3d(),
-                    new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
-        }).get(10, TimeUnit.SECONDS);
+        return capture.take(renderer, frame(set, kind)).get(10, TimeUnit.SECONDS);
     }
 
     /** The mean of red minus blue over the Die's pixels, drawn in front of a backdrop. */
     private static double redMinusBlue(DiceSet set, int backdrop) throws Exception {
-        scene.setClearColour(backdrop);
-        Still still = draw(set, DieKind.D20);
+        Still still = capture.take(renderer, frame(set, DieKind.D20).withClearColour(backdrop))
+                .get(10, TimeUnit.SECONDS);
         long sum = 0;
         int covered = 0;
         // Only the Die's inside: a pixel on its silhouette is partly backdrop once the scene draws with MSAA (the

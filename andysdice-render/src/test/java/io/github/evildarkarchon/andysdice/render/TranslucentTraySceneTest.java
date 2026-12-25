@@ -18,8 +18,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A translucent Die (ticket #43, ADR-0009) lying in a Tray (ticket #44) refracts the Tray's floor: the copy of the
- * opaque pass it reads is taken after the Tray is drawn. A class of its own because a scene, once given a Tray,
- * keeps one, and {@link TranslucentDiceSetTest} needs a Tray-less scene.
+ * opaque pass it reads is taken after the Tray is drawn.
  */
 @Tag("gl")
 class TranslucentTraySceneTest {
@@ -27,19 +26,17 @@ class TranslucentTraySceneTest {
     private static final int SIZE = 128;
 
     private static CaptureTransport capture;
-    private static DiceScene scene;
-    private static RenderThread renderer;
+    private static DiceRenderer renderer;
 
     @BeforeAll
-    static void startRenderThread() {
+    static void startRenderer() {
         capture = new CaptureTransport();
-        scene = new DiceScene();
-        renderer = RenderThread.start(capture, scene);
+        renderer = DiceRenderer.start(capture);
         renderer.resize(SIZE, SIZE);
     }
 
     @AfterAll
-    static void stopRenderThread() {
+    static void stopRenderer() {
         if (renderer != null) {
             renderer.close();
         }
@@ -76,12 +73,12 @@ class TranslucentTraySceneTest {
 
     /** A d20 resting in the middle of a Tray, seen from close above the near wall, in a Dice Set. */
     private static Still inTray(DiceSet set, Tray tray) throws Exception {
-        return capture.take(renderer, () -> {
-            scene.setTray(tray);
-            scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 45, -45), new Vector3d(0, 10, 0), 32));
-            scene.setDice(List.of(new DiceScene.Die(DieKind.D20, new Vector3d(0, 11, 0),
-                    new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
-        }).get(30, TimeUnit.SECONDS);
+        RenderFrame frame = RenderFrame.EMPTY
+                .withTray(tray)
+                .withDiceSet(set)
+                .withCamera(new Camera(new Vector3d(0, 45, -45), new Vector3d(0, 10, 0), 32))
+                .withDice(List.of(new Die(DieKind.D20, new Vector3d(0, 11, 0),
+                        new Quaterniond().rotationXYZ(0.4, 0.7, 0.2))));
+        return capture.take(renderer, frame).get(30, TimeUnit.SECONDS);
     }
 }

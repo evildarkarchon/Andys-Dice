@@ -7,7 +7,7 @@
  * GL 3.3 context carry the JUnit tag {@code gl}.
  */
 module io.github.evildarkarchon.andysdice.render {
-    // Transitive: DiceScene's API takes core's Die Kinds and poses (and, through core, JOML's vectors).
+    // Transitive: Die, Look and RenderFrame take core's Die Kinds, Dice Sets, Trays and poses (and, through core, JOML's vectors).
     requires transitive io.github.evildarkarchon.andysdice.core;
     requires org.lwjgl;
     requires org.lwjgl.opengl;

@@ -9,6 +9,7 @@ import static org.lwjgl.opengl.GL15C.glBindBuffer;
 import static org.lwjgl.opengl.GL21C.GL_PIXEL_PACK_BUFFER;
 
 import java.nio.IntBuffer;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import org.lwjgl.BufferUtils;
 
@@ -29,43 +30,62 @@ final class CaptureTransport implements FrameTransport {
     CaptureTransport() {}
 
     /**
-     * Changes the scene and captures the first frame drawn after the change. Any thread; never blocks.
+     * Hands over {@code frame}, arms capture and requests one draw atomically in a single render-thread message. Any
+     * thread; never blocks.
      *
-     * <p>The change, the arming of the capture and the frame request all run in one render-thread message, so
-     * the captured frame is drawn after the change: a frame already requested (by a resize, say) can't be
-     * captured in its place, and the request can't be used up by a frame drawn before the capture was armed.
-     *
-     * @param renderer the render thread this transport was started with
-     * @param change what to do to the scene first, on the render thread
-     * @return the still, or the exception the change or the capture failed with
+     * @param renderer the renderer this transport was started with
+     * @param frame the frame snapshot to draw and capture
+     * @return the still, or the exception the capture failed with
      */
-    CompletableFuture<Still> take(RenderThread renderer, Runnable change) {
+    CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame) {
+        return take(renderer, frame, null);
+    }
+
+    /**
+     * Updates the physical render target size, hands over {@code frame}, arms capture and requests one draw
+     * atomically in a single render-thread message. Any thread; never blocks.
+     *
+     * @param renderer the renderer this transport was started with
+     * @param frame the frame snapshot to draw and capture
+     * @param width requested width in physical pixels; values below 1 are clamped to 1
+     * @param height requested height in physical pixels; values below 1 are clamped to 1
+     * @return the still, or the exception the capture failed with
+     */
+    CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame, int width, int height) {
+        return take(renderer, frame, () -> renderer.resize(width, height));
+    }
+
+    private CompletableFuture<Still> take(DiceRenderer renderer, RenderFrame frame, Runnable beforeRender) {
+        Objects.requireNonNull(renderer, "renderer");
+        Objects.requireNonNull(frame, "frame");
         return renderer.submit(() -> {
             if (pending != null) {
                 throw new IllegalStateException("a still is already being taken");
             }
-            change.run();
             CompletableFuture<Still> still = new CompletableFuture<>();
             pending = still;
-            renderer.requestFrame();
+            if (beforeRender != null) {
+                beforeRender.run();
+            }
+            renderer.render(frame);
             return still;
         }).thenCompose(still -> still);
     }
 
     @Override
     public void open(Runnable wakeUp) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
     }
 
     @Override
     public boolean canSubmit() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         return true;
     }
 
     @Override
     public void submit(int width, int height) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (pending == null) {
             return;
         }
@@ -80,13 +100,13 @@ final class CaptureTransport implements FrameTransport {
 
     @Override
     public boolean pump() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         return false;
     }
 
     @Override
     public void close() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         if (pending != null) {
             pending.completeExceptionally(new IllegalStateException("the render thread stopped"));
             pending = null;

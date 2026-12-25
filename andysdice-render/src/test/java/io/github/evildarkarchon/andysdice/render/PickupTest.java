@@ -16,9 +16,9 @@ import org.junit.jupiter.api.Test;
  */
 class PickupTest {
 
-    private static final DiceScene.Die LYING = new DiceScene.Die(DieKind.D6, new Vector3d(40, 8, -20),
+    private static final Die LYING = new Die(DieKind.D6, new Vector3d(40, 8, -20),
             new Quaterniond());
-    private static final DiceScene.Die RELEASE = new DiceScene.Die(DieKind.D6, new Vector3d(-60, 80, -90),
+    private static final Die RELEASE = new Die(DieKind.D6, new Vector3d(-60, 80, -90),
             new Quaterniond().rotationX(Math.PI / 2));
     /** Where in its lift (0 to 1) the arc is highest: sin(π × 1.3u) peaks at u = 1 / 2.6. */
     private static final double PEAK = 1 / 2.6;
@@ -39,7 +39,7 @@ class PickupTest {
         assertThat(at(0.4).glow()).isCloseTo(0, within(1e-9));
         assertThat(at(0.6 - 1e-9).glow()).isCloseTo(1, within(1e-6));
         for (double t = 0; t < Pickup.GLOW_SECONDS; t += 0.01) {
-            DiceScene.Die die = at(t);
+            Die die = at(t);
             assertThat(die.position()).as("at %.2f s", t).isEqualTo(LYING.position());
             assertThat(die.orientation()).isEqualTo(LYING.orientation());
             assertThat(die.kind()).isEqualTo(DieKind.D6);
@@ -48,11 +48,11 @@ class PickupTest {
 
     @Test
     void theLiftArcsFromWhereTheDieLiesToItsReleasePoseFadingTheGlow() {
-        DiceScene.Die start = at(Pickup.GLOW_SECONDS);
+        Die start = at(Pickup.GLOW_SECONDS);
         assertThat(start.position().distance(LYING.position())).isLessThan(1e-9);
         assertThat(start.glow()).isGreaterThan(0);
 
-        DiceScene.Die end = at(Pickup.SECONDS);
+        Die end = at(Pickup.SECONDS);
         assertThat(end.position()).isEqualTo(RELEASE.position());
         assertThat(end.orientation().equals(RELEASE.orientation(), 1e-12)).isTrue();
         assertThat(end.glow()).isZero();
@@ -60,7 +60,7 @@ class PickupTest {
         double peakHeight = 0;
         double glow = start.glow();
         for (double u = 0; u <= 1; u += 0.01) {
-            DiceScene.Die die = at(Pickup.GLOW_SECONDS + u * Pickup.LIFT_SECONDS);
+            Die die = at(Pickup.GLOW_SECONDS + u * Pickup.LIFT_SECONDS);
             assertThat(die.glow()).as("the glow fades through the lift").isLessThanOrEqualTo(glow);
             glow = die.glow();
             double above = aboveStraightPath(die.position());
@@ -76,16 +76,16 @@ class PickupTest {
 
     @Test
     void theLiftTurnsTheDieTheShortWayFromItsRestToItsRelease() {
-        DiceScene.Die mid = at(Pickup.GLOW_SECONDS + Pickup.LIFT_SECONDS / 2);
+        Die mid = at(Pickup.GLOW_SECONDS + Pickup.LIFT_SECONDS / 2);
         double whole = angle(LYING.orientation(), RELEASE.orientation());
         // Halfway through the lift is halfway along the smoothstep, so halfway round.
         assertThat(angle(LYING.orientation(), mid.orientation())).isCloseTo(whole / 2, within(1e-9));
         assertThat(angle(mid.orientation(), RELEASE.orientation())).isCloseTo(whole / 2, within(1e-9));
 
         // The same turn written as the opposite quaternion takes the same short way.
-        DiceScene.Die flipped = new DiceScene.Die(DieKind.D6, RELEASE.position(),
+        Die flipped = new Die(DieKind.D6, RELEASE.position(),
                 new Quaterniond(RELEASE.orientation()).mul(-1));
-        DiceScene.Die midFlipped = Pickup.at(LYING, flipped, Pickup.GLOW_SECONDS + Pickup.LIFT_SECONDS / 2, false);
+        Die midFlipped = Pickup.at(LYING, flipped, Pickup.GLOW_SECONDS + Pickup.LIFT_SECONDS / 2, false);
         assertThat(angle(LYING.orientation(), midFlipped.orientation())).isCloseTo(whole / 2, within(1e-9));
     }
 
@@ -103,7 +103,7 @@ class PickupTest {
         assertThat(steady).isGreaterThan(0);
         double liftStart = Pickup.SECONDS - Pickup.LIFT_SECONDS / 2;
         for (double t = 0; t < liftStart; t += 0.01) {
-            DiceScene.Die die = Pickup.at(LYING, RELEASE, t, true);
+            Die die = Pickup.at(LYING, RELEASE, t, true);
             assertThat(die.glow()).as("at %.2f s", t).isEqualTo(steady);
             assertThat(die.position()).isEqualTo(LYING.position());
         }
@@ -120,7 +120,7 @@ class PickupTest {
         assertThat(aboveStraightPath(Pickup.at(LYING, RELEASE, liftStart + PEAK * lift, true).position()))
                 .isCloseTo(55, within(1e-6));
         // It still reaches the Release pose as the Reroll Throw starts, so the timeline is the same either way.
-        DiceScene.Die end = Pickup.at(LYING, RELEASE, Pickup.SECONDS, true);
+        Die end = Pickup.at(LYING, RELEASE, Pickup.SECONDS, true);
         assertThat(end.position()).isEqualTo(RELEASE.position());
         assertThat(end.glow()).isZero();
         // Each point of the arc is reached in half the time.
@@ -131,7 +131,7 @@ class PickupTest {
         }
     }
 
-    private static DiceScene.Die at(double t) {
+    private static Die at(double t) {
         return Pickup.at(LYING, RELEASE, t, false);
     }
 

@@ -1,7 +1,7 @@
 package io.github.evildarkarchon.andysdice.render.camera;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -18,7 +18,7 @@ import org.joml.Vector3d;
  * {@code Platform.Preferences.isReducedMotion()}), every ease is a cut at the moment it would have started.
  *
  * <p>Thread contract: confined to the thread that advances the clock (the JavaFX Application Thread in the app).
- * The renderer is handed the {@link DiceScene.Camera} it returns, never the camera itself.
+ * The renderer is handed the {@link Camera} it returns, never the camera itself.
  */
 public final class TrayCamera {
 
@@ -32,7 +32,7 @@ public final class TrayCamera {
     public static final double RETURN_SECONDS = 0.4;
 
     /**
-     * The highest the Player can orbit: straight down, to within half a degree. {@link DiceScene.Camera} looks
+     * The highest the Player can orbit: straight down, to within half a degree. {@link Camera} looks
      * with +y up, which is undefined exactly overhead; this close, the view still keeps its yaw's heading.
      */
     public static final double MAX_PITCH_DEGREES = 89.5;
@@ -208,9 +208,9 @@ public final class TrayCamera {
     /**
      * Returns the camera as the renderer takes it.
      *
-     * @return the pose at the clock's current time, as a {@link DiceScene.Camera}
+     * @return the pose at the clock's current time, as a {@link Camera}
      */
-    public DiceScene.Camera camera() {
+    public Camera camera() {
         return pose().camera();
     }
 

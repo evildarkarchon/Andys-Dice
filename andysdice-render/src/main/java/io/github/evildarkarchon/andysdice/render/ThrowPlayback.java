@@ -12,7 +12,7 @@ import org.joml.Quaterniondc;
 
 /**
  * One Throw as playback draws it: its Recording, each Die's Die Kind and each Die's Numbering Rotation, read at
- * any playback time into the {@link DiceScene.Die}s to draw.
+ * any playback time into the {@link Die}s to draw.
  *
  * <p>Each read interpolates the Recording at that time (linear positions, slerped orientations; ADR-0014), so
  * playback is smooth at any frame rate and at ×4. Each Die is drawn at {@code pose · turn}: its Numbering
@@ -65,13 +65,13 @@ public final class ThrowPlayback {
      * @param time playback seconds since the Release
      * @return one Die per recorded Die, in the Recording's order, in the renderer's mm
      */
-    public List<DiceScene.Die> diceAt(double time) {
-        List<DiceScene.Die> dice = new ArrayList<>(recording.dice());
+    public List<Die> diceAt(double time) {
+        List<Die> dice = new ArrayList<>(recording.dice());
         for (int i = 0; i < recording.dice(); i++) {
             Pose pose = Interpolation.pose(recording, i, time);
-            DiceScene.Die atPose = DiceScene.Die.of(kinds.get(i), pose);
+            Die atPose = Die.of(kinds.get(i), pose);
             Quaterniond turned = new Quaterniond(atPose.orientation()).mul(turns.get(i));
-            dice.add(new DiceScene.Die(atPose.kind(), atPose.position(), turned));
+            dice.add(new Die(atPose.kind(), atPose.position(), turned));
         }
         return dice;
     }

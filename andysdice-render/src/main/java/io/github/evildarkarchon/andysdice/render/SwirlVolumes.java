@@ -90,7 +90,7 @@ final class SwirlVolumes {
 
     /** Builds the bake program. */
     SwirlVolumes() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         program = Shaders.program("bake.vert", "bake.frag");
         sliceUniform = glGetUniformLocation(program, "uSlice");
         sizeUniform = glGetUniformLocation(program, "uSize");
@@ -108,7 +108,7 @@ final class SwirlVolumes {
      * @return the {@code GL_TEXTURE_3D} texture
      */
     int volume(DiceSet.Swirl swirl) {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         return textures.computeIfAbsent(Field.of(swirl), this::bake);
     }
 
@@ -163,7 +163,7 @@ final class SwirlVolumes {
 
     /** Deletes every volume and the bake program. */
     void delete() {
-        RenderThread.checkRenderThread();
+        DiceRenderer.checkRenderThread();
         textures.values().forEach(t -> glDeleteTextures(t));
         textures.clear();
         glDeleteVertexArrays(emptyVertexArray);

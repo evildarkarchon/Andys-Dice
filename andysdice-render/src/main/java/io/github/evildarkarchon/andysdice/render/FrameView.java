@@ -12,19 +12,18 @@ import javafx.stage.Window;
  * the public-API {@code PixelBuffer} bridge (ADR-0002), stretched to fill it.
  *
  * <p>It reports its size in physical pixels (layout size times the window's render scale, which follows its
- * output scale, so Windows display scaling is honoured) to a {@link SizeListener}, normally
- * {@link RenderThread#resize}. Until a frame of the new size arrives the last frame is shown stretched, so a
- * resize never waits on the render thread.
+ * output scale, so Windows display scaling is honoured) to a {@link SizeListener}. {@link DiceRenderer#start}
+ * wires both the frame transport and the size listener internally. Until a frame of the new size arrives the
+ * last frame is shown stretched, so a resize never waits on the render thread.
  *
  * <p>Wiring:
  * <pre>{@code
  * FrameView view = new FrameView();
- * RenderThread renderer = RenderThread.start(view.transport(), scene);
- * view.setOnTargetSizeChanged(renderer::resize);
+ * DiceRenderer renderer = DiceRenderer.start(view, initialFrame);
  * }</pre>
  *
- * <p>Thread contract: a JavaFX node, so used on the JavaFX Application Thread, except {@link #transport()},
- * which belongs to the render thread, and {@link #framesPresented()}, which any thread may read.
+ * <p>Thread contract: a JavaFX node, so used on the JavaFX Application Thread, except
+ * {@link #framesPresented()}, which any thread may read.
  */
 public final class FrameView extends Region {
 
@@ -68,11 +67,11 @@ public final class FrameView extends Region {
     }
 
     /**
-     * The render-thread end of this view's bridge, to pass to {@link RenderThread#start}.
+     * The render-thread end of this view's bridge, wired internally by {@link DiceRenderer#start(FrameView, RenderFrame)}.
      *
      * @return the transport that feeds this view
      */
-    public FrameTransport transport() {
+    FrameTransport transport() {
         return transport;
     }
 

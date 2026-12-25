@@ -7,7 +7,8 @@ import java.util.Objects;
 /**
  * What the Dice and the Tray are drawn as (spec §3.2 "Look tab"): the Dice Set every Die is drawn in, the Tray the
  * Dice are thrown into and drawn in, and the Light Rig over both, each chosen independently (ADR-0009, ADR-0010).
- * The {@link DiceScene} takes one whole, so a frame never draws one part of a Look with another's (#80).
+ * {@link RenderFrame#withLook} takes one whole, so {@link DiceRenderer} never draws one part of a Look with
+ * another's (#80, #99).
  *
  * @param diceSet the Dice Set
  * @param tray the Tray

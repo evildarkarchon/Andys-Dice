@@ -10,7 +10,7 @@ package io.github.evildarkarchon.andysdice.render;
  * {@link IllegalStateException} if called from any other thread. Implementations may hand frames to the JavaFX
  * thread however they like, but must never block on it.
  */
-public interface FrameTransport {
+interface FrameTransport {
 
     /**
      * Prepares the transport's GL objects. Called once, before any other method.
