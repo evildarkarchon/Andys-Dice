@@ -109,7 +109,7 @@ public final class GpuBench {
          *
          * @return the whole-Tray shot or the close-up on {@link #dice()}
          */
-        public DiceScene.Camera camera() {
+        public Camera camera() {
             Framing framing = Framing.of(look.tray().geometry());
             return (shot == Shot.WHOLE_TRAY ? framing.wholeTray(ASPECT) : framing.resting(dice(), ASPECT)).camera();
         }
@@ -275,18 +275,18 @@ public final class GpuBench {
      *
      * @return {@value RollExpressionCaps#MAX_DICE_PER_THROW} Dice, in mm
      */
-    public static List<DiceScene.Die> dice() {
+    public static List<Die> dice() {
         DieKind[] kinds = DieKind.values();
         int count = RollExpressionCaps.MAX_DICE_PER_THROW;
         int rows = (count + COLUMNS - 1) / COLUMNS;
-        List<DiceScene.Die> dice = new ArrayList<>(count);
+        List<Die> dice = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             DieKind kind = kinds[i % kinds.length];
             double x = (i % COLUMNS - (COLUMNS - 1) / 2.0) * SPACING_X_MM;
             double z = (i / COLUMNS - (rows - 1) / 2.0) * SPACING_Z_MM;
             Quaterniond orientation = new Quaterniond().rotationY(Math.toRadians(i * YAW_STEP_DEGREES))
                     .mul(Gallery.orientation(kind, Gallery.Pose.FACE_UP));
-            dice.add(new DiceScene.Die(kind, new Vector3d(x, kind.inradius(), z), orientation));
+            dice.add(new Die(kind, new Vector3d(x, kind.inradius(), z), orientation));
         }
         return List.copyOf(dice);
     }

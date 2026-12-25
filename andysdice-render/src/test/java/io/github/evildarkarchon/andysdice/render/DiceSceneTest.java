@@ -53,8 +53,8 @@ class DiceSceneTest {
     @EnumSource(DieKind.class)
     void everyDieKindIsDrawnWithItsRoundedMesh(DieKind kind) throws Exception {
         Still still = capture.take(renderer, () -> {
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 25, 40), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(kind, new Vector3d(), new Quaterniond())));
+            scene.setCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32));
+            scene.setDice(List.of(new Die(kind, new Vector3d(), new Quaterniond())));
         }).get(10, TimeUnit.SECONDS);
 
         assertThat(still.width()).isEqualTo(SIZE);
@@ -85,8 +85,8 @@ class DiceSceneTest {
         Still still = capture.take(renderer, () -> {
             // Ivory / black: dark ink on a light body, so ink pixels are told apart by colour alone.
             scene.setDiceSet(DiceSetCatalogue.builtIn().find("02-ivory").orElseThrow());
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32));
-            scene.setDice(List.of(new DiceScene.Die(kind, new Vector3d(), rest)));
+            scene.setCamera(new Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32));
+            scene.setDice(List.of(new Die(kind, new Vector3d(), rest)));
         }).get(10, TimeUnit.SECONDS);
 
         int covered = 0;
@@ -120,12 +120,12 @@ class DiceSceneTest {
     @Test
     void aDieIsDrawnWhereItsPosePutsIt() throws Exception {
         // Physics poses are in cm: 3 cm to the right of the target, seen from straight ahead.
-        DiceScene.Die die = DiceScene.Die.of(DieKind.D6,
+        Die die = Die.of(DieKind.D6,
                 new Pose(new Vector3(3, 0, 0), Orientation.IDENTITY));
         assertThat(die.position()).isEqualTo(new Vector3d(30, 0, 0));
 
         Still still = capture.take(renderer, () -> {
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
+            scene.setCamera(new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
             scene.setDice(List.of(die));
         }).get(10, TimeUnit.SECONDS);
 
@@ -139,11 +139,11 @@ class DiceSceneTest {
     void theDiceAndTheCameraHandedOverTogetherAreDrawnTogether() throws Exception {
         // A Die 3 cm right of the origin, and a camera moved over to look straight at it: in one call, so no frame
         // can show the moved Die from the old camera or the old Dice from the moved one.
-        DiceScene.Die die = new DiceScene.Die(DieKind.D6, new Vector3d(30, 0, 0), new Quaterniond());
-        DiceScene.Camera facingIt = new DiceScene.Camera(new Vector3d(30, 0, 150), new Vector3d(30, 0, 0), 32);
+        Die die = new Die(DieKind.D6, new Vector3d(30, 0, 0), new Quaterniond());
+        Camera facingIt = new Camera(new Vector3d(30, 0, 150), new Vector3d(30, 0, 0), 32);
 
         Still still = capture.take(renderer, () -> {
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
+            scene.setCamera(new Camera(new Vector3d(0, 0, 150), new Vector3d(), 32));
             scene.setDice(List.of());
             scene.setDiceAndCamera(List.of(die), facingIt);
         }).get(10, TimeUnit.SECONDS);
@@ -158,9 +158,9 @@ class DiceSceneTest {
     void aDieAboutToBeRerolledGlowsWarmerThanTheSameDieUnlit() throws Exception {
         // Onyx, the default: a dark body, so a warm glow over it shows plainly.
         Quaterniond turned = new Quaterniond().rotationXYZ(0.4, 0.7, 0.2);
-        int[] unlit = channelSums(dieWithGlow(new DiceScene.Die(DieKind.D12, new Vector3d(), turned)));
-        int[] noGlow = channelSums(dieWithGlow(new DiceScene.Die(DieKind.D12, new Vector3d(), turned, 0)));
-        int[] glowing = channelSums(dieWithGlow(new DiceScene.Die(DieKind.D12, new Vector3d(), turned, 1)));
+        int[] unlit = channelSums(dieWithGlow(new Die(DieKind.D12, new Vector3d(), turned)));
+        int[] noGlow = channelSums(dieWithGlow(new Die(DieKind.D12, new Vector3d(), turned, 0)));
+        int[] glowing = channelSums(dieWithGlow(new Die(DieKind.D12, new Vector3d(), turned, 1)));
 
         assertThat(noGlow).as("a glow of 0 draws the Die as before").containsExactly(unlit);
         // Warm: red rises most, blue least.
@@ -174,10 +174,10 @@ class DiceSceneTest {
     }
 
     /** Draws one Die from close in front, in the default Dice Set. */
-    private static Still dieWithGlow(DiceScene.Die die) throws Exception {
+    private static Still dieWithGlow(Die die) throws Exception {
         return capture.take(renderer, () -> {
             scene.setDiceSet(DiceSetCatalogue.builtIn().fallback());
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 25, 40), new Vector3d(), 32));
+            scene.setCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32));
             scene.setDice(List.of(die));
         }).get(10, TimeUnit.SECONDS);
     }

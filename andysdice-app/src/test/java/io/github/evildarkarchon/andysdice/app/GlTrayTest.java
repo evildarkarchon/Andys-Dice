@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
 import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import java.util.ArrayList;
@@ -34,7 +34,7 @@ class GlTrayTest {
     private static final double DEFAULT_ASPECT = 16.0 / 10;
 
     private static GlTray glTray;
-    private static DiceScene.Camera initialCamera;
+    private static Camera initialCamera;
 
     @BeforeAll
     static void startGlTray() throws Exception {

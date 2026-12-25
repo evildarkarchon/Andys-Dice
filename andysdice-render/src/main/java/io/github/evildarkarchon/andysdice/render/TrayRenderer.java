@@ -159,7 +159,7 @@ final class TrayRenderer {
      * @param shadowTaps the PCSS taps the Quality Preset filters the shadow with
      */
     void draw(Tray next, float[] viewProjection, Vector3dc eye, LightRig rig, LightView lightView,
-            List<DiceScene.Die> dice, int shadowTaps) {
+            List<Die> dice, int shadowTaps) {
         RenderThread.checkRenderThread();
         if (!next.equals(tray)) {
             rebuild(next);
@@ -171,7 +171,7 @@ final class TrayRenderer {
         int count = Math.min(dice.size(), MAX_DICE);
         float[] spheres = new float[4 * MAX_DICE];
         for (int i = 0; i < count; i++) {
-            DiceScene.Die die = dice.get(i);
+            Die die = dice.get(i);
             spheres[4 * i] = (float) die.position().x();
             spheres[4 * i + 1] = (float) die.position().y();
             spheres[4 * i + 2] = (float) die.position().z();

@@ -1,6 +1,6 @@
 package io.github.evildarkarchon.andysdice.render.camera;
 
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
 import java.util.Objects;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -54,7 +54,7 @@ public record CameraPose(Vector3dc target, double yawDegrees, double pitchDegree
      *
      * @return a camera at {@link #eye()} looking at the target through the {@value #FOV_Y_DEGREES}° lens
      */
-    public DiceScene.Camera camera() {
-        return new DiceScene.Camera(eye(), target, FOV_Y_DEGREES);
+    public Camera camera() {
+        return new Camera(eye(), target, FOV_Y_DEGREES);
     }
 }

@@ -22,7 +22,7 @@ import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Die;
 import io.github.evildarkarchon.andysdice.render.LightRig;
 import io.github.evildarkarchon.andysdice.render.Look;
 import io.github.evildarkarchon.andysdice.render.Pickup;
@@ -166,7 +166,7 @@ class RollControllerTest {
         assertThat(chain.plan().throwChain().getFirst().attempts()).isEqualTo(3);
         TrayGeometry geometry = BuiltInTrays.defaultTray().geometry();
         for (double t = 0; t <= chain.restTime() + FRAME; t += FRAME) {
-            for (DiceScene.Die die : chain.diceAt(t)) {
+            for (Die die : chain.diceAt(t)) {
                 // Drawn in mm; the Tray's outline is in cm.
                 assertThat(geometry.depthInside((float) die.position().x() / 10, (float) die.position().z() / 10))
                         .as("a Die at %.3f s", t).isPositive();
@@ -235,8 +235,8 @@ class RollControllerTest {
         physics.finish();
 
         ChainPlayback chain = tray.chains.getLast();
-        List<DiceScene.Die> atRest = chain.diceAt(chain.restTime());
-        assertThat(atRest).extracting(DiceScene.Die::kind).containsExactly(DieKind.D4, DieKind.D6, DieKind.D8,
+        List<Die> atRest = chain.diceAt(chain.restTime());
+        assertThat(atRest).extracting(Die::kind).containsExactly(DieKind.D4, DieKind.D6, DieKind.D8,
                 DieKind.D10, DieKind.D12, DieKind.D20, DieKind.PERCENTILE_D10, DieKind.D10);
         int[] faces = {
             FaceValues.face(DieKind.D4, 3), FaceValues.face(DieKind.D6, 5), FaceValues.face(DieKind.D8, 7),
@@ -244,7 +244,7 @@ class RollControllerTest {
             FaceValues.percentileTensFace(42), FaceValues.percentileUnitsFace(42)
         };
         for (int die = 0; die < atRest.size(); die++) {
-            DiceScene.Die drawn = atRest.get(die);
+            Die drawn = atRest.get(die);
             UpFace up = UpFace.read(drawn.kind(), drawn.orientation());
             assertThat(up.face()).as("die %d (%s)", die, drawn.kind()).isEqualTo(faces[die]);
             assertThat(up.cocked()).isFalse();
@@ -288,7 +288,7 @@ class RollControllerTest {
                 .containsExactly(List.of(0, 1, 2, 3), List.of(0, 2), List.of(0));
 
         List<Integer> order = new ArrayList<>();
-        List<DiceScene.Die> before = chain.diceAt(0);
+        List<Die> before = chain.diceAt(0);
         boolean[] movedInThrow = new boolean[throwChain.size()];
         while (underWay() && clock.time() < 10) {
             clock.advance(FRAME);
@@ -297,7 +297,7 @@ class RollControllerTest {
             if (order.isEmpty() || order.getLast() != playing) {
                 order.add(playing);
             }
-            List<DiceScene.Die> now = chain.diceAt(t);
+            List<Die> now = chain.diceAt(t);
             for (int frozen : throwChain.get(playing).frozen()) {
                 assertThat(now.get(frozen)).as("Frozen Die %d at %.3f s in Throw %d", frozen, t, playing)
                         .isEqualTo(before.get(frozen));
@@ -353,8 +353,8 @@ class RollControllerTest {
                 TrayCamera.SETTLE_SECONDS + TrayCamera.EASE_OUT_SECONDS + Pickup.SECONDS, within(1e-9));
         // Within that gap, until the pickup, the first Throw's Dice lie where it left them; after the chain, where
         // the last one did.
-        List<DiceScene.Die> afterFirst = chain.diceAt(chain.throwStart(1) - Pickup.SECONDS - 0.01);
-        List<DiceScene.Die> afterLast = chain.diceAt(chain.restTime() + 1);
+        List<Die> afterFirst = chain.diceAt(chain.throwStart(1) - Pickup.SECONDS - 0.01);
+        List<Die> afterLast = chain.diceAt(chain.restTime() + 1);
         CameraScript script = chain.cameraScript();
         assertThat(script.throwStarts()).containsExactly(0.0, chain.throwStart(1));
         assertThat(script.cues()).containsExactly(
@@ -378,8 +378,8 @@ class RollControllerTest {
         double pickupStart = chain.throwStart(1) - Pickup.SECONDS;
         assertThat(pickupStart).isCloseTo(firstRest + TrayCamera.SETTLE_SECONDS + TrayCamera.EASE_OUT_SECONDS,
                 within(1e-9));
-        List<DiceScene.Die> lying = chain.diceAt(firstRest + FRAME);
-        DiceScene.Die release = chain.diceAt(chain.throwStart(1)).get(0);
+        List<Die> lying = chain.diceAt(firstRest + FRAME);
+        Die release = chain.diceAt(chain.throwStart(1)).get(0);
 
         // While the camera settles in and eases out, nothing moves or glows.
         for (double t = firstRest + FRAME; t < pickupStart - 1e-9; t += FRAME) {
@@ -388,10 +388,10 @@ class RollControllerTest {
         double brightest = 0;
         double highest = Double.NEGATIVE_INFINITY;
         for (double t = pickupStart; t < chain.throwStart(1); t += FRAME / 4) {
-            List<DiceScene.Die> now = chain.diceAt(t);
+            List<Die> now = chain.diceAt(t);
             // The Frozen Dice lie where they are, unlit, all through the pickup.
             assertThat(now.subList(1, 4)).as("at %.3f s", t).isEqualTo(lying.subList(1, 4));
-            DiceScene.Die going = now.get(0);
+            Die going = now.get(0);
             assertThat(going).isEqualTo(Pickup.at(lying.get(0), release, t - pickupStart, false));
             brightest = Math.max(brightest, going.glow());
             highest = Math.max(highest, going.position().y());
@@ -412,11 +412,11 @@ class RollControllerTest {
         physics.finish();
         ChainPlayback chain = tray.chains.getLast();
         double pickupStart = chain.throwStart(1) - Pickup.SECONDS;
-        DiceScene.Die lying = chain.diceAt(pickupStart - 0.01).get(0);
-        DiceScene.Die release = chain.diceAt(chain.throwStart(1)).get(0);
+        Die lying = chain.diceAt(pickupStart - 0.01).get(0);
+        Die release = chain.diceAt(chain.throwStart(1)).get(0);
 
         for (double t = pickupStart; t < chain.throwStart(1); t += FRAME / 4) {
-            List<DiceScene.Die> now = chain.diceAt(t, true);
+            List<Die> now = chain.diceAt(t, true);
             assertThat(now.get(0)).isEqualTo(Pickup.at(lying, release, t - pickupStart, true));
             assertThat(now.subList(1, 4)).isEqualTo(chain.diceAt(t, false).subList(1, 4));
         }
@@ -439,10 +439,10 @@ class RollControllerTest {
                 TrayCamera.SETTLE_SECONDS + TrayCamera.EASE_OUT_SECONDS + Pickup.SECONDS, within(1e-9));
 
         double pickupStart = chain.throwStart(1) - Pickup.SECONDS;
-        List<DiceScene.Die> lying = chain.diceAt(pickupStart - 0.01);
-        DiceScene.Die release = chain.diceAt(chain.throwStart(1)).get(0);
+        List<Die> lying = chain.diceAt(pickupStart - 0.01);
+        Die release = chain.diceAt(chain.throwStart(1)).get(0);
         for (double t = pickupStart; t < chain.throwStart(1); t += FRAME / 4) {
-            List<DiceScene.Die> now = chain.diceAt(t);
+            List<Die> now = chain.diceAt(t);
             assertThat(now.get(0)).isEqualTo(Pickup.at(lying.get(0), release, t - pickupStart, false));
             assertThat(now.get(1)).isEqualTo(lying.get(1));
         }

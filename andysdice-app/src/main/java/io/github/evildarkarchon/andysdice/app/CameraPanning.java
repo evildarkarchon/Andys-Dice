@@ -1,7 +1,7 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
 import io.github.evildarkarchon.andysdice.sound.ScreenProjection;
 
 /**
@@ -26,7 +26,7 @@ final class CameraPanning implements ScreenProjection {
     private final double rz;
     private final double halfWidth;
 
-    private CameraPanning(DiceScene.Camera camera, double aspect) {
+    private CameraPanning(Camera camera, double aspect) {
         eyeX = camera.eye().x();
         eyeY = camera.eye().y();
         eyeZ = camera.eye().z();
@@ -52,7 +52,7 @@ final class CameraPanning implements ScreenProjection {
      * @return the projection
      * @throws IllegalArgumentException if the aspect isn't positive
      */
-    static CameraPanning of(DiceScene.Camera camera, double aspect) {
+    static CameraPanning of(Camera camera, double aspect) {
         if (!(aspect > 0) || !Double.isFinite(aspect)) {
             throw new IllegalArgumentException("A view's aspect is positive: " + aspect);
         }

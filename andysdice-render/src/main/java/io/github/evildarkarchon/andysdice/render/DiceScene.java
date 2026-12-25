@@ -23,8 +23,6 @@ import static org.lwjgl.opengl.GL20C.glUseProgram;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.simulation.Orientation;
-import io.github.evildarkarchon.andysdice.core.simulation.Pose;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.mesh.DieMesh;
 import io.github.evildarkarchon.andysdice.render.numerals.NumeralAtlas;
@@ -41,10 +39,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
-import org.joml.Quaterniond;
-import org.joml.Quaterniondc;
 import org.joml.Vector3d;
-import org.joml.Vector3dc;
 
 /**
  * Draws Dice with their rounded meshes ({@link DieMesh}, ticket #40) in place of the sharp solids: each Die of
@@ -88,98 +83,14 @@ import org.joml.Vector3dc;
 public final class DiceScene implements FrameRenderer {
 
     /** The background, as the opaque ARGB a capture reads back: a dark felt green. */
-    public static final int BACKGROUND_ARGB = 0xff12301c;
+    public static final int BACKGROUND_ARGB = RenderFrame.BACKGROUND_ARGB;
 
     /** The samples a translucent Die's volume march takes in a new scene, at High (ADR-0009). */
-    public static final int DEFAULT_VOLUME_STEPS = 8;
+    public static final int DEFAULT_VOLUME_STEPS = RenderFrame.DEFAULT_VOLUME_STEPS;
 
     /** The most samples a volume march may take. */
-    public static final int MAX_VOLUME_STEPS = 64;
+    public static final int MAX_VOLUME_STEPS = RenderFrame.MAX_VOLUME_STEPS;
 
-    /** Physics poses are in centimetres, the renderer's world in millimetres. */
-    private static final double MM_PER_CM = 10;
-
-    /**
-     * One Die to draw.
-     *
-     * @param kind its Die Kind, which picks the mesh
-     * @param position its centre in the world, in mm
-     * @param orientation the rotation from its z-up model frame into the y-up world
-     * @param glow how strongly it shows the reroll highlight, 0 (none) to 1: a Die about to be picked up for a
-     *             Reroll Throw or Cocked Rethrow glows (#47, ADR-0010)
-     */
-    public record Die(DieKind kind, Vector3dc position, Quaterniondc orientation, double glow) {
-
-        /**
-         * Checks the parts and copies them, so that the Die cannot change after it is handed over.
-         *
-         * @throws NullPointerException if any part is {@code null}
-         * @throws IllegalArgumentException if the glow is not within [0, 1]
-         */
-        public Die {
-            Objects.requireNonNull(kind, "kind");
-            position = new Vector3d(Objects.requireNonNull(position, "position"));
-            orientation = new Quaterniond(Objects.requireNonNull(orientation, "orientation"));
-            if (!(glow >= 0 && glow <= 1)) {
-                throw new IllegalArgumentException("glow out of range: " + glow);
-            }
-        }
-
-        /**
-         * A Die that doesn't glow, as every Die is but the ones being picked up.
-         *
-         * @param kind its Die Kind
-         * @param position its centre in the world, in mm
-         * @param orientation the rotation from its z-up model frame into the y-up world
-         */
-        public Die(DieKind kind, Vector3dc position, Quaterniondc orientation) {
-            this(kind, position, orientation, 0);
-        }
-
-        /**
-         * A Die at a simulator pose, converting its centimetres to the renderer's millimetres.
-         *
-         * @param kind the Die Kind
-         * @param pose the pose, as a Recording holds it
-         * @return the Die to draw
-         */
-        public static Die of(DieKind kind, Pose pose) {
-            Orientation q = pose.orientation();
-            return new Die(kind,
-                    new Vector3d(pose.position().x(), pose.position().y(), pose.position().z()).mul(MM_PER_CM),
-                    new Quaterniond(q.x(), q.y(), q.z(), q.w()));
-        }
-    }
-
-    /**
-     * Where the scene is seen from. Up is the world's +y.
-     *
-     * @param eye the camera's position, in mm
-     * @param target the point it looks at, in mm; not the eye, and not straight above or below it
-     * @param fovYDegrees the vertical field of view, in degrees
-     */
-    public record Camera(Vector3dc eye, Vector3dc target, double fovYDegrees) {
-
-        /**
-         * Checks the parts and copies the points.
-         *
-         * @throws NullPointerException if a point is {@code null}
-         * @throws IllegalArgumentException if the field of view is not within (0, 180) degrees
-         */
-        public Camera {
-            eye = new Vector3d(Objects.requireNonNull(eye, "eye"));
-            target = new Vector3d(Objects.requireNonNull(target, "target"));
-            if (!(fovYDegrees > 0 && fovYDegrees < 180)) {
-                throw new IllegalArgumentException("field of view out of range: " + fovYDegrees);
-            }
-        }
-    }
-
-    // The prototype tray's 32 degree lens at its default 50 degree pitch, looking at the Tray's middle from the
-    // near side (-z), where the prototype's camera sits at zero yaw and the Studio key light shines from.
-    private static final Camera DEFAULT_CAMERA = new Camera(
-            new Vector3d(0, 5 + 400 * Math.sin(Math.toRadians(50)), -400 * Math.cos(Math.toRadians(50))),
-            new Vector3d(0, 5, 0), 32);
     /**
      * Everything a frame draws, handed over as one (#80): each setter replaces the whole state, and a frame reads it
      * once, so a frame never mixes two hand-overs, such as a new Dice Set in the old Tray or a new preset with the
@@ -204,7 +115,7 @@ public final class DiceScene implements FrameRenderer {
          * tests rely on; the app hands it the Player's preset (Medium by default) before its first Roll.
          */
         static SceneState initial() {
-            return new SceneState(List.of(), DEFAULT_CAMERA, DiceSetCatalogue.builtIn().fallback(), null,
+            return new SceneState(List.of(), Camera.DEFAULT, DiceSetCatalogue.builtIn().fallback(), null,
                     LightRig.DEFAULT, QualityPreset.HIGH, QualityPreset.HIGH.volumeSteps(), BACKGROUND_ARGB);
         }
 

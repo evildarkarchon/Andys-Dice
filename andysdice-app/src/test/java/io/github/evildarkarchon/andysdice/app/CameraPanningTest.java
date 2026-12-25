@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
 import io.github.evildarkarchon.andysdice.sound.ScreenProjection;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class CameraPanningTest {
 
     /** A 90° lens 1 m behind the origin on -z, looking along +z: world -x is screen right. */
-    private static final DiceScene.Camera BEHIND = new DiceScene.Camera(new Vector3d(0, 0, -1000),
+    private static final Camera BEHIND = new Camera(new Vector3d(0, 0, -1000),
             new Vector3d(0, 0, 0), 90);
 
     @Test
@@ -39,7 +39,7 @@ class CameraPanningTest {
     @Test
     void anOrbitedCameraPansByItsOwnView() {
         // Looking along -x from +x (y up, right-handed): world -z is now screen right.
-        DiceScene.Camera side = new DiceScene.Camera(new Vector3d(1000, 0, 0), new Vector3d(0, 0, 0), 90);
+        Camera side = new Camera(new Vector3d(1000, 0, 0), new Vector3d(0, 0, 0), 90);
         assertThat(CameraPanning.of(side, 1).screenX(new Vector3(0, 0, -50))).isCloseTo(0.5, within(1e-9));
     }
 

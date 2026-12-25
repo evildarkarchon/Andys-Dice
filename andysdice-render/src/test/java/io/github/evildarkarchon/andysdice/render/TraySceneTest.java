@@ -35,8 +35,8 @@ class TraySceneTest {
      * Straight down on the Tray from 800 mm with a 32° lens: the floor fills the middle, the right-hand wall's top
      * (x 150 to 164 mm, 30 mm up) lands near column 82, and the table beyond it near column 92.
      */
-    private static final DiceScene.Camera TOP_DOWN =
-            new DiceScene.Camera(new Vector3d(0, 800, 0.01), new Vector3d(0, 0, 0), 32);
+    private static final Camera TOP_DOWN =
+            new Camera(new Vector3d(0, 800, 0.01), new Vector3d(0, 0, 0), 32);
     private static final int WALL_COLUMN = 82;
     private static final int TABLE_COLUMN = 93;
 
@@ -116,7 +116,7 @@ class TraySceneTest {
         }).get(30, TimeUnit.SECONDS);
         // A d20 resting in the middle, 11 mm up: it, not the felt, covers the centre.
         Still withDie = capture.take(renderer, () -> scene.setDice(List.of(
-                new DiceScene.Die(DieKind.D20, new Vector3d(0, 11, 0), new Quaterniond()))))
+                new Die(DieKind.D20, new Vector3d(0, 11, 0), new Quaterniond()))))
                 .get(30, TimeUnit.SECONDS);
 
         assertThat(withDie.argb(SIZE / 2, SIZE / 2)).isNotEqualTo(empty.argb(SIZE / 2, SIZE / 2));

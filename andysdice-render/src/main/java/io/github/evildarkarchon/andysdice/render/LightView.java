@@ -45,7 +45,7 @@ record LightView(Matrix4dc viewProjection, boolean perspective, double near, dou
      * @param camera the camera the frame is drawn from
      * @return the view its shadow map is drawn from
      */
-    static LightView of(LightRig rig, DiceScene.Camera camera) {
+    static LightView of(LightRig rig, Camera camera) {
         if (rig.spot()) {
             double fov = Math.toRadians(rig.spotOuterDegrees() * 2 + SPOT_MARGIN_DEGREES);
             Vector3dc position = rig.keyPosition();

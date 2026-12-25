@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
-import io.github.evildarkarchon.andysdice.render.DiceScene;
+import io.github.evildarkarchon.andysdice.render.Camera;
 import io.github.evildarkarchon.andysdice.sound.SinkException;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import io.github.evildarkarchon.andysdice.sound.SoundThrow;
@@ -192,9 +192,9 @@ class ClatterTest extends HeadlessUiTest {
     void trayCameraPanningUpdatesAreForwardedToSoundOutput() throws Exception {
         openApp();
         CameraPanning front = CameraPanning.of(
-                new DiceScene.Camera(new Vector3d(0, 500, -1000), new Vector3d(0, 0, 0), 60), 16.0 / 9);
+                new Camera(new Vector3d(0, 500, -1000), new Vector3d(0, 0, 0), 60), 16.0 / 9);
         CameraPanning orbited = CameraPanning.of(
-                new DiceScene.Camera(new Vector3d(1000, 500, 0), new Vector3d(0, 0, 0), 60), 16.0 / 9);
+                new Camera(new Vector3d(1000, 500, 0), new Vector3d(0, 0, 0), 60), 16.0 / 9);
 
         onFx(() -> {
             tray.emitPan(front);

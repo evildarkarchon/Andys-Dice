@@ -166,11 +166,11 @@ class QualityPresetSceneTest {
     private static Still draw(DiceSet set) throws Exception {
         return capture.take(renderer, () -> {
             scene.setDiceSet(set);
-            scene.setCamera(new DiceScene.Camera(new Vector3d(0, 60, -70), new Vector3d(0, 8, 0), 32));
+            scene.setCamera(new Camera(new Vector3d(0, 60, -70), new Vector3d(0, 8, 0), 32));
             scene.setDice(List.of(
-                    new DiceScene.Die(DieKind.D20, new Vector3d(-12, 11, 0),
+                    new Die(DieKind.D20, new Vector3d(-12, 11, 0),
                             new Quaterniond().rotationXYZ(0.4, 0.7, 0.2)),
-                    new DiceScene.Die(DieKind.D6, new Vector3d(14, 8, 4),
+                    new Die(DieKind.D6, new Vector3d(14, 8, 4),
                             new Quaterniond().rotationXYZ(-0.3, 0.2, 0.9))));
         }).get(20, TimeUnit.SECONDS);
     }
