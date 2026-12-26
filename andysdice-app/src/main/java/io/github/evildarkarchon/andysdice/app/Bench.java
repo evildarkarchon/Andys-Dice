@@ -1,5 +1,6 @@
 package io.github.evildarkarchon.andysdice.app;
 
+import io.github.evildarkarchon.andysdice.render.GlDriver;
 import io.github.evildarkarchon.andysdice.render.GpuBench;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -11,12 +12,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
-import java.util.function.Supplier;
 import javafx.application.Platform;
+import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 
 /**
  * The hidden, dev-only {@code --bench} mode (ADR-0014): the real app start-up, then the two measures that block a
@@ -25,9 +28,10 @@ import javafx.application.Platform;
  *
  * <ol>
  *   <li><b>Enter to first motion</b> for the realistic worst case, {@value #EXPRESSION} (20 Dice, an {@code rr}
- *       matching half the faces): {@value #ROLLS} Rolls through the real pipeline ({@link FirstMotion}), the first
- *       one cold (JIT, first pre-simulation) and the rest warm. The budget, {@link #FIRST_MOTION_BUDGET}, is judged
- *       on the warm Rolls' median; the cold one and the slowest are printed beside it.</li>
+ *       matching half the faces): {@value #ROLLS} Rolls through the real pipeline (Enter in the Roll Expression box,
+ *       pre-simulation, and the first frame presented on screen through {@link Target}), the first one cold (JIT,
+ *       first pre-simulation) and the rest warm. The budget, {@link #FIRST_MOTION_BUDGET}, is judged on the warm
+ *       Rolls' median; the cold one and the slowest are printed beside it.</li>
  *   <li><b>GPU time</b> of the most expensive scene at 1080p on Medium ({@link GpuBench}), on the app's own render
  *       thread and scene, against {@value GpuBench#BUDGET_MILLIS} ms.</li>
  * </ol>
@@ -37,10 +41,11 @@ import javafx.application.Platform;
  * <p>The Rolls play at {@value #SPEED}× so the bench doesn't wait out every chain; playback speed doesn't touch
  * pre-simulation or the first frame. They never reach the Player's Roll History: the bench keeps its persisted state
  * in a throwaway folder of its own ({@link LaunchMode#BENCH}), deleted when it exits, and starts from a first run's
- * settings; only the log stays in the data folder. Leave the window alone while it runs: a resize would resize the render target
- * under the GPU bench.
+ * settings; only the log stays in the data folder. Leave the window alone while it runs: a resize would resize the
+ * render target under the GPU bench.
  *
- * <p>Thread contract: {@link #run} on the JavaFX Application Thread; the GPU bench runs on a thread of its own.
+ * <p>Thread contract: {@link #run(RollSession, Target, Duration, IntConsumer)} on the JavaFX Application Thread; the
+ * GPU bench runs on a daemon thread of its own ({@code andysdice-bench}).
  */
 final class Bench {
 
@@ -65,29 +70,95 @@ final class Bench {
     /** Exit status when a budget is missed. */
     static final int MISSED = 5;
 
-    /** Exit status when the bench couldn't finish (a Roll failed, a frame never came back). */
+    /** Exit status when the bench couldn't finish (a Failed Roll, a frame never came back, or GPU bench threw). */
     static final int FAILED = 6;
 
     /**
-     * How long the app must stay settled before the next Roll is timed: no frame of the last one still in flight.
-     * {@code settled} says the camera has stopped, not that its last frame has reached the screen.
+     * How long the app must stay settled before the next Roll or the GPU bench starts: no frame of the last Roll still
+     * in flight. {@code settled} says the camera has stopped, not that its last frame has reached the screen.
      */
-    private static final long QUIET_MILLIS = 300;
+    private static final Duration QUIET_WINDOW = Duration.ofMillis(300);
+
+    /** How long one Roll may take from Enter to its first motion on screen before the bench gives up. */
+    private static final Duration ROLL_TIMEOUT = Duration.ofSeconds(60);
 
     private static final System.Logger LOG = System.getLogger(Bench.class.getName());
 
     /**
-     * The Enter-to-first-motion times of the bench's Rolls, in the order rolled.
-     *
-     * @param rolls the times; the first is the cold Roll's
+     * The narrow seam {@link Bench} needs from the Tray drawing the session: frame-presentation timing for Enter to
+     * first motion, the OpenGL driver info for the log, and the GPU bench itself. Kept separate from
+     * {@link TraySurface} so the Roll UI's Tray seam stays free of bench and GL concerns; {@link GlTray} implements
+     * both.
      */
-    record FirstMotions(List<Duration> rolls) {
+    interface Target {
+        /**
+         * Sets who is told each time a frame is put on screen, for timing Enter to first motion (ADR-0014).
+         *
+         * @param callback run on the JavaFX Application Thread right after each frame is shown; {@code null} clears it
+         */
+        void onFramePresented(Runnable callback);
 
         /**
-         * Copies the times.
+         * Returns what the OpenGL driver reported about the render thread's context, for the log.
          *
-         * @throws IllegalArgumentException with fewer than two: there must be a cold Roll and a warm one
+         * @return the context's renderer, vendor and version
          */
+        GlDriver driver();
+
+        /**
+         * Runs {@code --bench}'s GPU bench (ADR-0014) off the JavaFX Application Thread.
+         *
+         * @return the GPU bench's report
+         */
+        GpuBench.Report gpuBench();
+    }
+
+    /**
+     * Monotonic time source and cancellable JavaFX-thread scheduler for {@link Bench}, injected by tests so the bench
+     * runs deterministically without sleeps (ADR-0011).
+     */
+    interface Timers {
+        /**
+         * Returns the current monotonic clock reading in nanoseconds.
+         *
+         * @return monotonic nanoseconds
+         */
+        long nanoTime();
+
+        /**
+         * Schedules {@code onFx} to run on the JavaFX Application Thread after {@code delay}.
+         *
+         * @param delay how long to wait
+         * @param onFx action to run on the JavaFX Application Thread unless cancelled first
+         * @return a cancel handle; calling it prevents {@code onFx} from running
+         */
+        Runnable schedule(Duration delay, Runnable onFx);
+    }
+
+    private static final Timers LIVE_TIMERS = new Timers() {
+        @Override
+        public long nanoTime() {
+            return System.nanoTime();
+        }
+
+        @Override
+        public Runnable schedule(Duration delay, Runnable onFx) {
+            Objects.requireNonNull(delay, "delay");
+            Objects.requireNonNull(onFx, "onFx");
+            AtomicBoolean cancelled = new AtomicBoolean();
+            long nanos = Math.max(0L, delay.toNanos());
+            CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS, Platform::runLater).execute(() -> {
+                if (!cancelled.get()) {
+                    onFx.run();
+                }
+            });
+            return () -> cancelled.set(true);
+        }
+    };
+
+    /** The Enter-to-first-motion times of the bench's Rolls, in the order rolled; the first is the cold Roll's. */
+    private record FirstMotions(List<Duration> rolls) {
+
         FirstMotions {
             rolls = List.copyOf(rolls);
             if (rolls.size() < 2) {
@@ -95,22 +166,14 @@ final class Bench {
             }
         }
 
-        /** @return the first Roll's time, with nothing warmed up yet */
         Duration cold() {
             return rolls.getFirst();
         }
 
-        /** @return the Rolls after the first */
         List<Duration> warm() {
             return rolls.subList(1, rolls.size());
         }
 
-        /**
-         * Returns the warm Rolls' median, which the budget is judged on: one Roll that needed extra Attempts (each
-         * costs some milliseconds of simulation, ADR-0014) doesn't move it.
-         *
-         * @return the median of {@link #warm()}
-         */
         Duration median() {
             List<Duration> sorted = warm().stream().sorted().toList();
             int middle = sorted.size() / 2;
@@ -118,48 +181,32 @@ final class Bench {
                     : sorted.get(middle - 1).plus(sorted.get(middle)).dividedBy(2);
         }
 
-        /** @return the slowest warm Roll */
         Duration slowest() {
             return warm().stream().max(Duration::compareTo).orElseThrow();
         }
 
-        /** @return whether the median is within {@link #FIRST_MOTION_BUDGET} */
         boolean meetsBudget() {
             return median().compareTo(FIRST_MOTION_BUDGET) <= 0;
         }
     }
 
-    /**
-     * Everything the bench measured.
-     *
-     * @param launchToWindow from the process's start to the window shown, as the log records it
-     * @param firstMotions the Enter-to-first-motion times
-     * @param gpu the GPU bench's report
-     */
-    record Result(Duration launchToWindow, FirstMotions firstMotions, GpuBench.Report gpu) {
+    /** Everything the bench measured. */
+    private record Result(Duration launchToWindow, FirstMotions firstMotions, GpuBench.Report gpu) {
 
-        /** Checks that every part is there. */
         Result {
             Objects.requireNonNull(launchToWindow, "launchToWindow");
             Objects.requireNonNull(firstMotions, "firstMotions");
             Objects.requireNonNull(gpu, "gpu");
         }
 
-        /** @return whether both release-blocking budgets are met */
         boolean meetsBudgets() {
             return firstMotions.meetsBudget() && gpu.meetsBudget();
         }
 
-        /** @return 0 when both budgets are met, else {@link #MISSED} */
         int exitStatus() {
             return meetsBudgets() ? 0 : MISSED;
         }
 
-        /**
-         * Prints each measure against its budget, then the verdict.
-         *
-         * @param out where to print
-         */
         void print(PrintStream out) {
             out.println("Launch to window: " + launchToWindow.toMillis() + " ms (budget " + LAUNCH_BUDGET.toMillis()
                     + " ms: " + verdict(launchToWindow.compareTo(LAUNCH_BUDGET) <= 0) + "; not a bench gate)");
@@ -173,7 +220,6 @@ final class Bench {
             out.println("Bench: " + verdict(meetsBudgets()));
         }
 
-        /** @return the result as {@link #print} prints it */
         String text() {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             print(new PrintStream(bytes, true, StandardCharsets.UTF_8));
@@ -185,82 +231,283 @@ final class Bench {
         }
     }
 
-    /**
-     * Waits for the Roll's state snapshot to say the app has settled (no Roll under way, no Queued Roll waiting, the
-     * camera's settle-in over), as one snapshot listener for the whole bench run: listeners can't be removed, so the
-     * bench adds one, not one per wait.
-     *
-     * <p>Thread contract: the controller's thread (the JavaFX Application Thread), which tells it every snapshot.
-     */
-    static final class Settling implements Consumer<RollState> {
+    /** Single-listener state machine for one bench run; all transitions except {@link Target#gpuBench()} run on FX. */
+    private static final class Run {
 
-        private RollState latest;
-        /** The wait not yet over, or {@code null}. */
-        private CompletableFuture<Void> waiting;
-        /** How many snapshots told so far said the app isn't settled; {@link #idle} watches it across a window. */
-        private long unsettled;
-
-        /**
-         * Starts from the snapshot as it stands; add it to the controller as a state listener before any change.
-         *
-         * @param current the controller's current snapshot ({@link RollController#state})
-         */
-        Settling(RollState current) {
-            latest = Objects.requireNonNull(current, "current");
+        private enum Phase {
+            WAITING_FOR_SETTLE,
+            QUIET_WINDOW,
+            TIMING_ROLL,
+            GPU_BENCH,
+            DONE
         }
 
-        /**
-         * Returns a wait for the app to settle.
-         *
-         * @return completed already if the latest snapshot says settled, else completed by the first snapshot told
-         *     from now on that does; a wait still pending is returned again
-         */
-        CompletableFuture<Void> next() {
-            if (waiting != null) {
-                return waiting;
+        private final RollSession session;
+        private final RollController controller;
+        private final Target target;
+        private final Duration launchToWindow;
+        private final PrintStream out;
+        private final int rolls;
+        private final Timers timers;
+        private final IntConsumer exit;
+        private final List<Duration> timed = new ArrayList<>();
+
+        private Phase phase = Phase.WAITING_FOR_SETTLE;
+        private RollState latest;
+        private RollStatus lastStatus;
+        private long unsettled;
+        private long unsettledAtWindowStart;
+        private boolean playingSeen;
+        private long enteredNanos;
+        private Runnable activeTimer;
+
+        Run(RollSession session, Target target, Duration launchToWindow, PrintStream out, int rolls, Timers timers,
+                IntConsumer exit) {
+            this.session = session;
+            this.controller = session.controller();
+            this.target = target;
+            this.launchToWindow = launchToWindow;
+            this.out = out;
+            this.rolls = rolls;
+            this.timers = timers;
+            this.exit = exit;
+        }
+
+        void start() {
+            latest = controller.state();
+            lastStatus = latest.status();
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session already failed before bench started");
+                return;
+            }
+            LOG.log(Level.INFO, "Bench: timing Enter to first motion of " + EXPRESSION + " over " + rolls + " Rolls");
+            controller.addStateListener(this::onState);
+            waitForIdle();
+        }
+
+        private void waitForIdle() {
+            if (phase == Phase.DONE) {
+                return;
+            }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed while waiting to settle");
+                return;
             }
             if (latest.settled()) {
-                return CompletableFuture.completedFuture(null);
+                startQuietWindow();
+            } else {
+                phase = Phase.WAITING_FOR_SETTLE;
             }
-            waiting = new CompletableFuture<>();
-            return waiting;
         }
 
-        /** @return whether the latest snapshot says the app has settled */
-        boolean settled() {
-            return latest.settled();
+        private void startQuietWindow() {
+            phase = Phase.QUIET_WINDOW;
+            // Counted, not just re-read at the end: a Roll or camera stir that settles again before the window ends
+            // still leaves latest.settled() true, yet its last frames may still be on their way to the screen.
+            unsettledAtWindowStart = unsettled;
+            cancelActiveTimer();
+            activeTimer = timers.schedule(QUIET_WINDOW, this::quietWindowElapsed);
         }
 
-        /**
-         * Returns a wait for the app to settle and stay settled through a whole quiet window. A snapshot that isn't
-         * settled while the window runs starts the wait over: for the next settle, then a fresh window from it.
-         *
-         * @param quietWindow starts one quiet window, completed once it is over, on the thread that tells this its
-         *     snapshots
-         * @return completed once a quiet window has run from a settle to its end with every snapshot in it settled
-         */
-        CompletableFuture<Void> idle(Supplier<CompletableFuture<Void>> quietWindow) {
-            Objects.requireNonNull(quietWindow, "quietWindow");
-            return next().thenCompose(settled -> {
-                // Counted, not just re-read at the end: a Roll or a camera stir that is over again by the window's
-                // end would leave the snapshot settled, yet its last frames may still be on their way to the screen.
-                long unsettledBefore = unsettled;
-                return quietWindow.get().thenCompose(quiet -> unsettled == unsettledBefore
-                        ? CompletableFuture.<Void>completedFuture(null) : idle(quietWindow));
-            });
+        private void quietWindowElapsed() {
+            activeTimer = null;
+            if (phase != Phase.QUIET_WINDOW) {
+                return;
+            }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed during quiet window");
+                return;
+            }
+            if (unsettled != unsettledAtWindowStart || !latest.settled()) {
+                waitForIdle();
+                return;
+            }
+            if (timed.size() < rolls) {
+                startNextRoll();
+            } else {
+                startGpuBench();
+            }
         }
 
-        @Override
-        public void accept(RollState state) {
-            latest = Objects.requireNonNull(state, "state");
+        private void startNextRoll() {
+            if (phase == Phase.DONE) {
+                return;
+            }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed before Roll " + (timed.size() + 1));
+                return;
+            }
+            phase = Phase.TIMING_ROLL;
+            playingSeen = false;
+            cancelActiveTimer();
+            int rollNumber = timed.size() + 1;
+            activeTimer = timers.schedule(ROLL_TIMEOUT, () -> onRollTimeout(rollNumber));
+            target.onFramePresented(this::onFramePresented);
+
+            TextField box = session.ui().expressionBox();
+            box.setText(EXPRESSION);
+            RollStatus statusBefore = controller.state().status();
+            enteredNanos = timers.nanoTime();
+            // Enter, as a key press on the box: the path the Player's Enter takes (entry, then the controller).
+            box.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+            // A synchronous physics throw inside submit() already published Lost and finished the run.
+            if (phase == Phase.DONE) {
+                return;
+            }
+            // Unchanged status identity means Enter did not start a Roll (for example, direct controller.abandon()
+            // between Rolls without FailurePanel, or a disabled toolbar): abort silently instead of waiting 60 s.
+            if (controller.state().status() == statusBefore) {
+                abortOnRuntimeFailure("Roll " + rollNumber + " did not start after Enter");
+            }
+        }
+
+        private void onRollTimeout(int rollNumber) {
+            activeTimer = null;
+            if (phase != Phase.TIMING_ROLL) {
+                return;
+            }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed before Roll " + rollNumber + " timed out");
+                return;
+            }
+            fail(new TimeoutException("Roll " + rollNumber + " of " + EXPRESSION + " didn't reach the screen within "
+                    + ROLL_TIMEOUT.toSeconds() + " s"));
+        }
+
+        private void onState(RollState state) {
+            latest = state;
+            boolean statusChanged = state.status() != lastStatus;
+            lastStatus = state.status();
             if (!state.settled()) {
                 unsettled++;
             }
-            if (state.settled() && waiting != null) {
-                CompletableFuture<Void> over = waiting;
-                // Cleared before completing: what runs on completion may wait again, for a later settle.
-                waiting = null;
-                over.complete(null);
+            if (phase == Phase.DONE) {
+                return;
+            }
+            if (isRuntimeFailure(state)) {
+                abortOnRuntimeFailure(state.status() instanceof RollStatus.Lost ? "Lost Roll" : "session failed");
+                return;
+            }
+            switch (phase) {
+                case WAITING_FOR_SETTLE -> {
+                    if (state.settled()) {
+                        startQuietWindow();
+                    }
+                }
+                case TIMING_ROLL -> {
+                    if (!statusChanged) {
+                        return;
+                    }
+                    if (state.status() instanceof RollStatus.Playing) {
+                        // Only as a signal: Playing.start() is a playback clock time, and the presented-frame callback
+                        // carries no clock time to compare it with, so timing runs on Timers.nanoTime() alone.
+                        playingSeen = true;
+                    } else if (state.status() instanceof RollStatus.Failed failed) {
+                        fail(new IllegalStateException("the Roll of " + EXPRESSION + " failed: " + failed.text()));
+                    }
+                }
+                case QUIET_WINDOW, GPU_BENCH, DONE -> { }
+            }
+        }
+
+        private void onFramePresented() {
+            if (phase != Phase.TIMING_ROLL || !playingSeen) {
+                return;
+            }
+            Duration firstMotion = Duration.ofNanos(timers.nanoTime() - enteredNanos);
+            cancelActiveTimer();
+            target.onFramePresented(null);
+            timed.add(firstMotion);
+            LOG.log(Level.INFO, "Bench: Roll " + timed.size() + " reached the screen "
+                    + String.format(Locale.ROOT, "%.1f", firstMotion.toNanos() / 1e6) + " ms after Enter");
+            waitForIdle();
+        }
+
+        private void startGpuBench() {
+            if (phase == Phase.DONE) {
+                return;
+            }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed before GPU bench");
+                return;
+            }
+            phase = Phase.GPU_BENCH;
+            cancelActiveTimer();
+            target.onFramePresented(null);
+            FirstMotions motions = new FirstMotions(timed);
+            GlDriver driver;
+            try {
+                driver = Objects.requireNonNull(target.driver(), "driver");
+            } catch (Throwable error) {
+                if (isRuntimeFailure(latest)) {
+                    abortOnRuntimeFailure("session failed while reading OpenGL driver");
+                    return;
+                }
+                fail(error);
+                return;
+            }
+            LOG.log(Level.INFO, "Bench: timing the GPU on " + driver);
+            // Off the JavaFX thread, which must keep presenting the frames the GPU bench draws.
+            CompletableFuture.supplyAsync(target::gpuBench,
+                            command -> Thread.ofPlatform().name("andysdice-bench").daemon(true).start(command))
+                    .thenApply(gpu -> new Result(launchToWindow, motions, gpu))
+                    .whenCompleteAsync(this::onGpuBenchDone, Platform::runLater);
+        }
+
+        private void onGpuBenchDone(Result result, Throwable error) {
+            if (phase != Phase.GPU_BENCH) {
+                return;
+            }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed during GPU bench");
+                return;
+            }
+            if (error != null) {
+                fail(error);
+                return;
+            }
+            phase = Phase.DONE;
+            target.onFramePresented(null);
+            String text = result.text();
+            out.print(text);
+            out.flush();
+            LOG.log(result.meetsBudgets() ? Level.INFO : Level.WARNING, "Bench result:\n" + text);
+            exit.accept(result.exitStatus());
+        }
+
+        private boolean isRuntimeFailure(RollState state) {
+            return state.status() instanceof RollStatus.Lost || session.ui().failed();
+        }
+
+        private void abortOnRuntimeFailure(String reason) {
+            if (phase == Phase.DONE) {
+                return;
+            }
+            phase = Phase.DONE;
+            cancelActiveTimer();
+            target.onFramePresented(null);
+            LOG.log(Level.INFO, "Bench stopped because a runtime failure ended the session (" + reason + ")");
+        }
+
+        private void fail(Throwable cause) {
+            if (phase == Phase.DONE) {
+                return;
+            }
+            phase = Phase.DONE;
+            cancelActiveTimer();
+            target.onFramePresented(null);
+            Throwable root = Failure.unwrap(cause);
+            LOG.log(Level.ERROR, "Bench couldn't finish: " + root, root);
+            out.println("Bench couldn't finish: " + root);
+            out.flush();
+            exit.accept(FAILED);
+        }
+
+        private void cancelActiveTimer() {
+            if (activeTimer != null) {
+                Runnable cancel = activeTimer;
+                activeTimer = null;
+                cancel.run();
             }
         }
     }
@@ -269,75 +516,43 @@ final class Bench {
 
     /**
      * Runs the bench on the started session and calls {@code exit} once it is over, with 0 when both budgets were met,
-     * {@link #MISSED} when one wasn't, and {@link #FAILED} when the bench couldn't finish. The result goes to standard
-     * output and the log.
+     * {@link #MISSED} when one wasn't, and {@link #FAILED} when the bench couldn't finish. When a runtime failure ends
+     * the session, the bench stops silently without calling {@code exit} so {@link FailureGuard}'s
+     * {@link AndysDice#RUNTIME_FAILED} stands uncontested. The result goes to standard output and the log.
      *
      * @param session the open Roll session, its window shown
-     * @param glTray the GL Tray drawing the session
+     * @param target the bench target drawing the session
      * @param launchToWindow the launch-to-window time the app logged
      * @param exit called once, on the JavaFX Application Thread, with the exit status
      */
-    static void run(RollSession session, GlTray glTray, Duration launchToWindow, IntConsumer exit) {
-        Objects.requireNonNull(session, "session");
-        Objects.requireNonNull(glTray, "glTray");
-        Objects.requireNonNull(launchToWindow, "launchToWindow");
-        Objects.requireNonNull(exit, "exit");
-        Executor fx = Platform::runLater;
-        LOG.log(Level.INFO, "Bench: timing Enter to first motion of " + EXPRESSION + " over " + ROLLS + " Rolls");
-        RollController controller = session.controller();
-        Settling settling = new Settling(controller.state());
-        controller.addStateListener(settling);
-        roll(session, glTray, settling, new ArrayList<>(), fx)
-                .thenCompose(motions -> whenIdle(settling, fx).thenApply(idle -> motions))
-                .thenCompose(motions -> {
-                    LOG.log(Level.INFO, "Bench: timing the GPU on " + glTray.driver());
-                    // Off the JavaFX thread, which must keep presenting the frames the GPU bench draws.
-                    return CompletableFuture.supplyAsync(glTray::gpuBench,
-                            command -> Thread.ofPlatform().name("andysdice-bench").daemon(true).start(command))
-                            .thenApply(gpu -> new Result(launchToWindow, motions, gpu));
-                })
-                .whenCompleteAsync((result, error) -> {
-                    if (error != null) {
-                        Throwable cause = Failure.unwrap(error);
-                        LOG.log(Level.ERROR, "Bench couldn't finish: " + cause, cause);
-                        System.out.println("Bench couldn't finish: " + cause);
-                        exit.accept(FAILED);
-                        return;
-                    }
-                    String text = result.text();
-                    System.out.print(text);
-                    LOG.log(result.meetsBudgets() ? Level.INFO : Level.WARNING, "Bench result:\n" + text);
-                    exit.accept(result.exitStatus());
-                }, fx);
-    }
-
-    /** Times the next Roll once the app is idle, until {@value #ROLLS} have been timed. */
-    private static CompletableFuture<FirstMotions> roll(RollSession session, GlTray glTray, Settling settling,
-            List<Duration> timed, Executor fx) {
-        if (timed.size() == ROLLS) {
-            return CompletableFuture.completedFuture(new FirstMotions(timed));
-        }
-        return whenIdle(settling, fx)
-                .thenComposeAsync(idle -> FirstMotion.time(session, glTray, RollExpressions.valid(EXPRESSION)), fx)
-                .thenComposeAsync(firstMotion -> {
-                    LOG.log(Level.INFO, "Bench: Roll " + (timed.size() + 1) + " reached the screen "
-                            + String.format(Locale.ROOT, "%.1f", firstMotion.toNanos() / 1e6) + " ms after Enter");
-                    timed.add(firstMotion);
-                    return roll(session, glTray, settling, timed, fx);
-                }, fx);
+    static void run(RollSession session, Target target, Duration launchToWindow, IntConsumer exit) {
+        run(session, target, launchToWindow, System.out, ROLLS, LIVE_TIMERS, exit);
     }
 
     /**
-     * Completes, on the JavaFX thread, once the Roll's state snapshot says the app has settled and it has stayed
-     * settled for {@value #QUIET_MILLIS} ms, long enough for the last frame drawn to have reached the screen. If a
-     * snapshot in that time says it isn't settled, it waits for the next settle and starts the window over
-     * ({@link Settling#idle}).
+     * Testable entry point injecting output stream, Roll count, and timers so the entire bench pipeline can run
+     * deterministically with zero sleeps.
      *
-     * <p>Call it on the JavaFX thread, which tells {@code settling} its snapshots.
+     * @param session the open Roll session, its window shown
+     * @param target the bench target drawing the session
+     * @param launchToWindow the launch-to-window time the app logged
+     * @param out where the bench report or failure line is printed
+     * @param rolls how many Rolls to time (one cold plus {@code rolls - 1} warm); must be at least 2
+     * @param timers monotonic clock and cancellable JavaFX-thread scheduler
+     * @param exit called once on completion or non-runtime failure, on the JavaFX Application Thread
+     * @throws IllegalArgumentException if {@code rolls < 2}
      */
-    private static CompletableFuture<Void> whenIdle(Settling settling, Executor fx) {
-        // One timer, not a poll: the quiet wait ends on the JavaFX thread, where the snapshot is read again.
-        Executor afterQuiet = CompletableFuture.delayedExecutor(QUIET_MILLIS, TimeUnit.MILLISECONDS, fx);
-        return settling.idle(() -> CompletableFuture.runAsync(() -> {}, afterQuiet));
+    static void run(RollSession session, Target target, Duration launchToWindow, PrintStream out, int rolls,
+            Timers timers, IntConsumer exit) {
+        Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(launchToWindow, "launchToWindow");
+        Objects.requireNonNull(out, "out");
+        Objects.requireNonNull(timers, "timers");
+        Objects.requireNonNull(exit, "exit");
+        if (rolls < 2) {
+            throw new IllegalArgumentException("need a cold Roll and at least one warm one, not " + rolls);
+        }
+        new Run(session, target, launchToWindow, out, rolls, timers, exit).start();
     }
 }
