@@ -18,7 +18,6 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.TextField;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -55,7 +54,7 @@ final class HistoryTab {
             + Base64.getEncoder().encodeToString(css().getBytes(StandardCharsets.UTF_8));
 
     private final RollUi ui;
-    private final RollController controller;
+    private final RollEntry entry;
     private final Persistence persistence;
     private final ListView<PastRoll> list = new ListView<>();
     private final Label emptyText = new Label(EMPTY_TEXT);
@@ -69,9 +68,9 @@ final class HistoryTab {
     private Consumer<PastRoll> onSaveAsSavedRoll;
     private Dialog<ButtonType> confirmation;
 
-    private HistoryTab(RollUi ui, RollController controller, Persistence persistence, Clock clock) {
+    private HistoryTab(RollUi ui, RollEntry entry, Persistence persistence, Clock clock) {
         this.ui = Objects.requireNonNull(ui, "ui");
-        this.controller = Objects.requireNonNull(controller, "controller");
+        this.entry = Objects.requireNonNull(entry, "entry");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         Objects.requireNonNull(clock, "clock");
 
@@ -128,13 +127,16 @@ final class HistoryTab {
      * Roll the controller reveals from now on.
      *
      * @param ui the Roll UI whose History tab receives the list
-     * @param controller the roll controller listened to for revealed Rolls and used to roll again
+     * @param controller the roll controller listened to for revealed Rolls
+     * @param entry Roll Expression box owner, used to copy and roll History entries again
      * @param persistence where {@code history.txt} is kept
      * @param clock now, for each revealed Roll's instant and for "Today", in the system time zone
      * @return the tab's content and actions
      */
-    static HistoryTab install(RollUi ui, RollController controller, Persistence persistence, Clock clock) {
-        HistoryTab tab = new HistoryTab(ui, controller, persistence, clock);
+    static HistoryTab install(RollUi ui, RollController controller, RollEntry entry, Persistence persistence,
+            Clock clock) {
+        Objects.requireNonNull(controller, "controller");
+        HistoryTab tab = new HistoryTab(ui, entry, persistence, clock);
         tab.show(persistence.load(RollHistory.FILE));
         // Once per Rested, at the moment its Roll Result is revealed; later snapshots of the same Roll at rest (its
         // Queued Roll changing, the camera settling in) don't join it again.
@@ -168,9 +170,7 @@ final class HistoryTab {
      * @param roll the Roll
      */
     void copy(PastRoll roll) {
-        TextField box = ui.expressionBox();
-        box.setText(roll.expression());
-        box.positionCaret(box.getLength());
+        entry.copyToBox(roll.expression());
     }
 
     /**
@@ -181,11 +181,8 @@ final class HistoryTab {
      * @param roll the Roll
      */
     void rollAgain(PastRoll roll) {
-        copy(roll);
         // Every PastRoll's expression parses (checked when it was made), so it is handed on parsed.
-        controller.roll(roll.parsed());
-        ui.focusBox();
-        ui.expressionBox().selectAll();
+        entry.submit(roll.parsed());
     }
 
     /** The Roll the menu and the keys act on: the list's selection. */

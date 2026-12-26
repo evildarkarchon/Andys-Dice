@@ -13,7 +13,6 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
-import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
@@ -54,7 +53,7 @@ final class SavedTab {
             + Base64.getEncoder().encodeToString(css().getBytes(StandardCharsets.UTF_8));
 
     private final RollUi ui;
-    private final RollController controller;
+    private final RollEntry entry;
     private final Persistence persistence;
     private final ListView<SavedRoll> list = new ListView<>();
     private final Label emptyText = new Label(EMPTY_TEXT);
@@ -65,15 +64,14 @@ final class SavedTab {
     private SavedRollDialog dialog;
     private Dialog<ButtonType> confirmation;
 
-    private SavedTab(RollUi ui, RollController controller, RollEntry entry, Persistence persistence) {
+    private SavedTab(RollUi ui, RollEntry entry, Persistence persistence) {
         this.ui = Objects.requireNonNull(ui, "ui");
-        this.controller = Objects.requireNonNull(controller, "controller");
-        Objects.requireNonNull(entry, "entry");
+        this.entry = Objects.requireNonNull(entry, "entry");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
 
         newButton.getStyleClass().add("saved-new");
         newButton.setAccessibleText("New Saved Roll");
-        newButton.setOnAction(event -> askNew(ui.expressionBox().getText()));
+        newButton.setOnAction(event -> askNew(entry.text()));
 
         list.getStyleClass().add("saved-list");
         list.setAccessibleText("Saved Rolls");
@@ -111,7 +109,7 @@ final class SavedTab {
         // Not once the session has failed: this root still hears keys behind the failure panel (#62).
         ui.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (NEW_SHORTCUT.match(event) && !ui.failed()) {
-                askNew(ui.expressionBox().getText());
+                askNew(entry.text());
                 event.consume();
             }
         });
@@ -122,23 +120,23 @@ final class SavedTab {
      * History's menu Save as a Saved Roll….
      *
      * @param ui the Roll UI whose Saved tab receives the list
-     * @param controller the roll controller used to roll Saved Rolls
-     * @param entry box entry, whose Esc chain cancels an open inline edit
+     * @param entry Roll Expression box owner, used to copy and roll Saved Rolls and whose Esc chain cancels an open
+     *     inline edit
      * @param persistence where {@code saved-rolls.txt} is kept
      * @param history the History tab, whose menu gains Save as a Saved Roll…
      * @return the tab's content and actions
      */
-    static SavedTab install(RollUi ui, RollController controller, RollEntry entry, Persistence persistence,
-            HistoryTab history) {
+    static SavedTab install(RollUi ui, RollEntry entry, Persistence persistence, HistoryTab history) {
         Objects.requireNonNull(history, "history");
-        SavedTab tab = new SavedTab(ui, controller, entry, persistence);
+        SavedTab tab = new SavedTab(ui, entry, persistence);
         tab.show(persistence.load(SavedRolls.FILE));
         history.setOnSaveAsSavedRoll(roll -> tab.askNew(roll.expression()));
         return tab;
     }
 
     /**
-     * Opens the + New Saved Roll dialog with its expression pre-filled. While one is open, another isn't opened.
+     * Dismisses any open {@link ErrorPopup} and opens the + New Saved Roll dialog with its expression pre-filled.
+     * While one is open, another isn't opened.
      *
      * @param expression what the expression field starts with
      */
@@ -146,6 +144,7 @@ final class SavedTab {
         if (dialog().isPresent()) {
             return;
         }
+        entry.dismissError();
         dialog = SavedRollDialog.open(ui.getScene().getWindow(), expression,
                 (name, typed) -> rolls.refusal(name, typed, SavedRolls.NEW),
                 roll -> {
@@ -161,9 +160,7 @@ final class SavedTab {
      * @param index the Saved Roll's index
      */
     void copy(int index) {
-        TextField box = ui.expressionBox();
-        box.setText(rolls.rolls().get(index).expression());
-        box.positionCaret(box.getLength());
+        entry.copyToBox(rolls.rolls().get(index).expression());
     }
 
     /**
@@ -174,15 +171,13 @@ final class SavedTab {
      */
     void roll(int index) {
         SavedRoll roll = rolls.rolls().get(index);
-        copy(index);
         Optional<RollExpression> expression = roll.parsed();
         if (expression.isEmpty()) {
+            entry.copyToBox(roll.expression());
             return;
         }
         // Recorded with the Saved Roll's name (#56): the result strip shows it and the Roll History keeps it.
-        controller.roll(expression.get(), Optional.of(roll.name()));
-        ui.focusBox();
-        ui.expressionBox().selectAll();
+        entry.submit(expression.get(), Optional.of(roll.name()));
     }
 
     /**

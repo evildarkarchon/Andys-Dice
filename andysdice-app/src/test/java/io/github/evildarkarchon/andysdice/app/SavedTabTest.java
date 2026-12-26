@@ -186,6 +186,54 @@ class SavedTabTest extends HeadlessUiTest {
     }
 
     @Test
+    void openingNewSavedRollFromTheButtonCtrlSOrHistoryClearsAnOpenErrorPopup() throws Exception {
+        faces.then(4);
+        roll("1d6+2");
+        playToRest();
+
+        // + New Saved Roll button clears ErrorPopup and pre-fills the box's text.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> saved().newButton().fire());
+        SavedRollDialog fromButton = fromFx(() -> saved().dialog().orElseThrow());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> fromButton.expressionField().getText())).isEqualTo("1d7");
+        onFx(() -> fromButton.cancelButton().fire());
+
+        // Ctrl+S clears ErrorPopup and pre-fills the box's text.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> {
+            robot().keyPress(KeyCode.CONTROL);
+            robot().keyType(KeyCode.S);
+            robot().keyRelease(KeyCode.CONTROL);
+        });
+        SavedRollDialog fromShortcut = fromFx(() -> saved().dialog().orElseThrow());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> fromShortcut.expressionField().getText())).isEqualTo("1d7");
+        onFx(() -> fromShortcut.cancelButton().fire());
+
+        // History's "Save as a Saved Roll…" clears ErrorPopup and pre-fills the History Roll's expression.
+        HistoryCell cell = historyCells().getFirst();
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> {
+            Bounds screen = cell.localToScreen(cell.getBoundsInLocal());
+            cell.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
+                    screen.getMinX() + 10, screen.getMinY() + 10, false, null));
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> history().menu().getItems().get(2).fire());
+        SavedRollDialog fromHistory = fromFx(() -> saved().dialog().orElseThrow());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> fromHistory.expressionField().getText())).isEqualTo("1d6+2");
+        onFx(() -> {
+            fromHistory.cancelButton().fire();
+            history().menu().hide();
+        });
+    }
+
+    @Test
     void theCapIsOneHundred() throws Exception {
         StringBuilder body = new StringBuilder();
         for (int i = 0; i < 100; i++) {
@@ -295,6 +343,60 @@ class SavedTabTest extends HeadlessUiTest {
         onFx(() -> robot().keyType(KeyCode.ENTER));
         onFx(() -> {});
         assertThat(fromFx(() -> rollState().underWay())).isTrue();
+        playToRest();
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
+    }
+
+    @Test
+    void copyingOrRollingAValidSavedRollClearsAnOpenErrorPopup() throws Exception {
+        load("Fireball\t8d6\nDagger\t1d4+2\n");
+        cells();
+
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+
+        onFx(() -> robot().keyType(KeyCode.SPACE));
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("8d6");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(3);
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        click(cells().get(1), 1);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("1d4+2");
+
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        faces.then(3);
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(1);
+        });
+        onFx(() -> robot().keyType(KeyCode.ENTER));
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("1d4+2");
+        playToRest();
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
+
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        faces.then(4);
+        click(cells().get(1), 2);
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("1d4+2");
         playToRest();
         assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
     }
@@ -540,6 +642,57 @@ class SavedTabTest extends HeadlessUiTest {
         onFx(() -> {});
         playToRest();
         assertThat(fromFx(() -> history().list().getItems().getFirst().total())).isEqualTo(5);
+    }
+
+    @Test
+    void copyingOrRollingAnUnparseableSavedRollMatchingTheBoxClearsTheErrorPopup() throws Exception {
+        load("Old homebrew\t3d7+2\n");
+        SavedCell cell = cells().getFirst();
+
+        // Click on the unparseable Saved Roll while the exact same invalid text has the ErrorPopup up.
+        roll("3d7+2");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        click(cell, 1);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("3d7+2");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(5);
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        // Double-click on the same unparseable Saved Roll.
+        roll("3d7+2");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        click(cell, 2);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+        assertThat(queuedRoll()).isEmpty();
+
+        // Space on the list keeps focus in the Saved list and clears the ErrorPopup.
+        roll("3d7+2");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> robot().keyType(KeyCode.SPACE));
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        // Enter on the list also keeps focus in the Saved list, starts no Roll, and clears the ErrorPopup.
+        roll("3d7+2");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> robot().keyType(KeyCode.ENTER));
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+        assertThat(queuedRoll()).isEmpty();
     }
 
     // --- accessibility ---

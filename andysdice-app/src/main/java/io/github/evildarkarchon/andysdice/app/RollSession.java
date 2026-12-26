@@ -268,10 +268,10 @@ final class RollSession implements AutoCloseable {
                 SoundSettings soundSettings = SoundSettings.attach(settingsPane, settings, sound);
 
                 // 11. Install HistoryTab with explicit collaborators.
-                HistoryTab history = HistoryTab.install(ui, controller, persistence, wallClock);
+                HistoryTab history = HistoryTab.install(ui, controller, entry, persistence, wallClock);
 
                 // 12. Install SavedTab with explicit collaborators.
-                SavedTab saved = SavedTab.install(ui, controller, entry, persistence, history);
+                SavedTab saved = SavedTab.install(ui, entry, persistence, history);
 
                 // 13. Load LookCatalogue from dataFolder, install LookTab, and apply initial Look before window opens.
                 LookTab look = new LookTab(LookCatalogue.load(dataFolder, notices::post), settings,

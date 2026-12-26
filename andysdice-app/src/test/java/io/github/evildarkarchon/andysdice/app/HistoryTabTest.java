@@ -334,6 +334,89 @@ class HistoryTabTest extends HeadlessUiTest {
     }
 
     @Test
+    void copyingOrRollingAgainFromHistoryClearsAnOpenErrorPopupAndPreservesFocus() throws Exception {
+        load(line("2026-10-25T10:15:00Z", "2d6+3", "Hit", "1,6"));
+        HistoryCell cell = cells().getFirst();
+
+        // Click copies into the box and clears ErrorPopup.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        click(cell, 1);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("2d6+3");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(5);
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        // Space on the list clears ErrorPopup and keeps focus in the History list.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> {
+            history().list().requestFocus();
+            history().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> robot().keyType(KeyCode.SPACE));
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("2d6+3");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(5);
+        assertThat(fromFx(() -> history().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        // Context menu "Copy into the box" clears ErrorPopup.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        rightClick(cell);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> item("Copy into the box").fire());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        onFx(() -> history().menu().hide());
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("2d6+3");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(5);
+
+        // Double-click rolls again, clears ErrorPopup, focuses box with all selected, and drops any Saved Roll name.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        faces.then(2, 3);
+        click(cell, 2);
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("2d6+3");
+        playToRest();
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).isEmpty();
+
+        // Enter on the list rolls again, clears ErrorPopup, and focuses box with all selected.
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> {
+            history().list().requestFocus();
+            history().list().getSelectionModel().select(0);
+        });
+        faces.then(4, 5);
+        onFx(() -> robot().keyType(KeyCode.ENTER));
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("2d6+3");
+        playToRest();
+
+        // Context menu "Roll again" clears ErrorPopup and focuses box with all selected.
+        HistoryCell latest = cells().getFirst();
+        roll("1d7");
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        rightClick(latest);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        faces.then(1, 2);
+        onFx(() -> item("Roll again").fire());
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        onFx(() -> history().menu().hide());
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("2d6+3");
+        playToRest();
+    }
+
+    @Test
     void clearAllAsksFirstWithCancelAsTheDefault() throws Exception {
         load(line("2026-10-25T09:00:00Z", "1d4", "", "1"));
 
