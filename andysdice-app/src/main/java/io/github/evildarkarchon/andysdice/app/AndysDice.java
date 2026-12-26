@@ -16,9 +16,9 @@ import javafx.application.Platform;
 import javafx.stage.Stage;
 
 /**
- * Andy's Dice: the thin JavaFX {@link Application} shell. It owns {@link LaunchMode}, {@link Bench}'s throwaway
- * persisted state folder, {@link PlaybackClock}'s base speed, {@link PhysicsWorker}, {@link GlTray}, start-up
- * failure handling, driver and launch-to-window logging, and the process exit status; the entire Roll UI is
+ * Andy's Dice: the thin JavaFX {@link Application} shell. It dispatches {@link LaunchMode}, owns {@link Bench}'s
+ * throwaway persisted state folder, {@link PlaybackClock}'s base speed, {@link PhysicsWorker}, {@link GlTray},
+ * start-up failure handling, driver and launch-to-window logging, and the process exit status; the entire Roll UI is
  * assembled and closed inside {@link RollSession}.
  *
  * <p>{@link Main} launches it. Without Jolt's native or an OpenGL 3.3 core context it logs why, naming the
@@ -136,16 +136,20 @@ public final class AndysDice extends Application {
         Duration launchToWindow = Duration.between(launched, Instant.now());
         LOG.log(Level.INFO, "Window shown " + launchToWindow.toMillis() + " ms after launch");
 
-        mode.run(session, glTray, launchToWindow, this::quit);
+        switch (mode) {
+            // Nothing drives the Player's app: the Player does.
+            case PLAYER -> { }
+            case SMOKE_TEST -> SmokeTest.run(session, this::quit);
+            case BENCH -> Bench.run(session, glTray, launchToWindow, this::quit);
+        }
     }
 
     @Override
     public void stop() {
         // Preserves non-zero exit status when the Player closes the window via the OS close button after a runtime
-        // failure (skipping the failure panel's Quit button).
-        if (exitStatus == 0 && failures.failure() != null) {
-            exitStatus = RUNTIME_FAILED;
-        }
+        // failure (skipping the failure panel's Quit button), and ensures a runtime failure beats any competing
+        // unattended exit status.
+        exitStatus = resolveExitStatus(exitStatus, failures);
         RollSession activeSession = session;
         session = null;
         Path activeStateFolder = stateFolder;
@@ -170,9 +174,27 @@ public final class AndysDice extends Application {
         }
     }
 
-    /** Stops the toolkit, so {@link #launch} returns and {@link Main} exits with {@code status}. */
+    /**
+     * Resolves the process exit status against any runtime failure recorded by {@code guard}: once a runtime failure
+     * is on record, {@link #RUNTIME_FAILED} wins over every status except {@link #STARTUP_FAILED}.
+     *
+     * @param recordedStatus the exit status recorded so far
+     * @param guard the session's failure guard
+     * @return the exit status the process should leave with
+     */
+    static int resolveExitStatus(int recordedStatus, FailureGuard guard) {
+        Objects.requireNonNull(guard, "guard");
+        return recordedStatus != STARTUP_FAILED && guard.failure() != null ? RUNTIME_FAILED : recordedStatus;
+    }
+
+    /**
+     * Stops the toolkit so {@link #launch} returns and {@link Main} exits with the resolved status: {@code status},
+     * unless a runtime failure is already on record (which overrides every status except {@link #STARTUP_FAILED}).
+     *
+     * @param status the exit status requested by the caller
+     */
     private void quit(int status) {
-        exitStatus = status;
+        exitStatus = resolveExitStatus(exitStatus == STARTUP_FAILED ? STARTUP_FAILED : status, failures);
         Platform.exit();
     }
 }
