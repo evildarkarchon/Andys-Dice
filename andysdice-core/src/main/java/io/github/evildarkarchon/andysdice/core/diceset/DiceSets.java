@@ -40,10 +40,12 @@ public final class DiceSets {
             "04-vortex-blue", "05-jade-marble", "06-speckled-stone", "07-pearl-violet", "08-steel", "09-gold",
             "10-gunmetal", "11-smoke", "12-ruby", "13-emerald", "14-nebula");
 
+    private static final LookLoader<DiceSet> LOADER = new LookLoader<>(
+            DiceSets.class, KIND, EXTENSION, BUILT_IN_IDENTITIES, DiceSets::parse, DiceSet::identity);
+
     /** Parsed lazily on first use. */
     private static final class BuiltIn {
-        static final Catalogue<DiceSet> INSTANCE = LookLoader.loadBuiltIn(
-                DiceSets.class, KIND, EXTENSION, BUILT_IN_IDENTITIES, DiceSets::parse, DiceSet::identity);
+        static final Catalogue<DiceSet> INSTANCE = LOADER.loadBuiltIn();
     }
 
     private DiceSets() {}
@@ -110,6 +112,6 @@ public final class DiceSets {
      * @throws NullPointerException if {@code folder} is {@code null}
      */
     public static Catalogue<DiceSet> load(Path folder) {
-        return LookLoader.loadFolder(builtIn(), folder, KIND, EXTENSION, DiceSets::parse, DiceSet::identity);
+        return LOADER.loadFolder(builtIn(), folder);
     }
 }

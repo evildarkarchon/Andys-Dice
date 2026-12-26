@@ -1,5 +1,6 @@
 package io.github.evildarkarchon.andysdice.core.look;
 
+import io.github.evildarkarchon.andysdice.core.look.internal.LookLoader;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -59,6 +60,16 @@ public final class Catalogue<T> {
         public FolderError {
             Objects.requireNonNull(folder, "folder");
             Objects.requireNonNull(cause, "cause");
+        }
+
+        /**
+         * Formats {@link #cause()}'s message as a sentence, falling back to {@code "it can't be read."} when the
+         * message is {@code null} or blank.
+         *
+         * @return why the folder couldn't be listed, formatted as a sentence
+         */
+        public String reason() {
+            return LookLoader.sentence(cause.getMessage());
         }
     }
 
@@ -182,6 +193,15 @@ public final class Catalogue<T> {
         Objects.requireNonNull(item, "item");
         String id = identity.apply(item);
         return id != null && playerIdentities.contains(key(id));
+    }
+
+    /**
+     * Returns how many entries in this catalogue came from Player Files.
+     *
+     * @return the number of Player File entries
+     */
+    public int playerFileCount() {
+        return playerIdentities.size();
     }
 
     /**

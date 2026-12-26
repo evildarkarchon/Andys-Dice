@@ -43,10 +43,12 @@ public final class Trays {
     private static final List<String> BUILT_IN_IDENTITIES = List.of(
             "01-green-felt", "02-leather-hexagon", "03-walnut-board");
 
+    private static final LookLoader<Tray> LOADER = new LookLoader<>(
+            Trays.class, KIND, EXTENSION, BUILT_IN_IDENTITIES, Trays::parse, Tray::identity);
+
     /** Parsed lazily on first use. */
     private static final class BuiltIn {
-        static final Catalogue<Tray> INSTANCE = LookLoader.loadBuiltIn(
-                Trays.class, KIND, EXTENSION, BUILT_IN_IDENTITIES, Trays::parse, Tray::identity);
+        static final Catalogue<Tray> INSTANCE = LOADER.loadBuiltIn();
     }
 
     private Trays() {}
@@ -98,6 +100,6 @@ public final class Trays {
      * @throws NullPointerException if {@code folder} is {@code null}
      */
     public static Catalogue<Tray> load(Path folder) {
-        return LookLoader.loadFolder(builtIn(), folder, KIND, EXTENSION, Trays::parse, Tray::identity);
+        return LOADER.loadFolder(builtIn(), folder);
     }
 }

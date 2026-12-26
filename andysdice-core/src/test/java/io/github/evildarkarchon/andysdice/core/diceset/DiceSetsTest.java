@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.look.FakePlayerFolder;
+import io.github.evildarkarchon.andysdice.core.look.LookTestSupport;
 import io.github.evildarkarchon.andysdice.core.look.PlayerFileFormatException;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.io.IOException;
@@ -15,12 +16,8 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -151,6 +148,39 @@ class DiceSetsTest {
         assertThat(set.base()).isEqualTo(new SrgbColour(0xab, 0xcd, 0xef));
         assertThat(set.roughness()).isEqualTo(0.5);
         assertThat(set.name()).isEqualTo("Spaced");
+    }
+
+    @Test
+    void stripsUnicodeWhitespaceOnKeysAndValuesWithExactKeyPrecedence() throws Exception {
+        DiceSet set = DiceSets.parse("x", String.join("\n",
+                "\u2003format\u3000 = \u20031\u3000",
+                "\u2003name\u3000 = \u3000Spaced\u2003",
+                "\u2003base\u3000 = \u2003#AbCdEf\u3000",
+                "\u2003roughness\u3000 = \u20030.5\t",
+                "\u2003swirl.color\u3000 = \u2003#123456\u3000",
+                "\u2003ink\u3000 = \u2003#fedcba\u3000"));
+
+        assertThat(set.name()).isEqualTo("Spaced");
+        assertThat(set.base()).isEqualTo(new SrgbColour(0xab, 0xcd, 0xef));
+        assertThat(set.roughness()).isEqualTo(0.5);
+        assertThat(set.swirl().colour()).isEqualTo(new SrgbColour(0x12, 0x34, 0x56));
+        assertThat(set.ink().colour()).isEqualTo(new SrgbColour(0xfe, 0xdc, 0xba));
+
+        // Padded format keys still go through unified format validation.
+        assertThatThrownBy(() -> DiceSets.parse("padded-blank", "\u2003format\u3000 = \u2003\u3000\n"))
+                .isInstanceOf(PlayerFileFormatException.class)
+                .hasMessage("Dice Set padded-blank has no format");
+        assertThatThrownBy(() -> DiceSets.parse("padded-future", "\u2003format\u3000 = 2\n"))
+                .isInstanceOf(PlayerFileFormatException.class)
+                .hasMessage("Dice Set padded-future has format 2, newer than this version of Andy's Dice reads (1)");
+
+        // When both an exact key and a whitespace-padded variant appear, the exact key always wins.
+        assertThat(DiceSets.parse("exact-first",
+                "format = 1\n\u2003format = 2\nbase = #112233\n\u2003base = #445566\n").base())
+                .isEqualTo(new SrgbColour(0x11, 0x22, 0x33));
+        assertThat(DiceSets.parse("padded-first",
+                "\u2003format = 2\nformat = 1\n\u2003base = #445566\nbase = #112233\n").base())
+                .isEqualTo(new SrgbColour(0x11, 0x22, 0x33));
     }
 
     @Test
@@ -409,27 +439,7 @@ class DiceSetsTest {
     void loadNeverWritesTouchesOrAddsFiles(@TempDir Path folder) throws IOException {
         Files.writeString(folder.resolve("good.diceset"), DICE_SET.formatted("Good"), StandardCharsets.UTF_8);
         Files.writeString(folder.resolve("bad.diceset"), "nothing here\n", StandardCharsets.UTF_8);
-        FileTime old = FileTime.fromMillis(1_000_000_000_000L);
-        try (Stream<Path> files = Files.list(folder)) {
-            for (Path file : files.toList()) {
-                Files.setLastModifiedTime(file, old);
-            }
-        }
-        Map<Path, String> before = snapshot(folder);
 
-        DiceSets.load(folder);
-
-        assertThat(snapshot(folder)).isEqualTo(before);
-    }
-
-    private static Map<Path, String> snapshot(Path folder) throws IOException {
-        Map<Path, String> files = new TreeMap<>();
-        try (Stream<Path> walk = Files.walk(folder)) {
-            for (Path file : walk.filter(Files::isRegularFile).toList()) {
-                files.put(folder.relativize(file), Files.getLastModifiedTime(file) + " "
-                        + new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1));
-            }
-        }
-        return files;
+        LookTestSupport.assertFolderUnchanged(folder, () -> DiceSets.load(folder));
     }
 }

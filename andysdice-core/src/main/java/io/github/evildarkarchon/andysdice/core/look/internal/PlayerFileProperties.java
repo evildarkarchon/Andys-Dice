@@ -5,7 +5,12 @@ import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 
@@ -13,18 +18,18 @@ import java.util.Properties;
  * Shared BOM-safe {@code java.util.Properties} parser and typed value reader for {@code .diceset} and {@code .tray}
  * Player Files (ADR-0009, ADR-0010).
  *
- * <p>Strips at most one leading UTF-8 BOM ({@code U+FEFF}), trims values with {@link String#strip()}, validates
- * {@code format} uniformly across both kinds, ignores unknown keys, and falls back to defaults on individual
- * invalid values.
+ * <p>Strips at most one leading UTF-8 BOM ({@code U+FEFF}), trims keys and values with {@link String#strip()},
+ * validates {@code format} uniformly across both kinds, ignores unknown keys, and falls back to defaults on
+ * individual invalid values.
  */
 public final class PlayerFileProperties {
 
     private static final String UTF8_BOM = "\uFEFF";
 
-    private final Properties properties;
+    private final Map<String, String> values;
 
-    private PlayerFileProperties(Properties properties) {
-        this.properties = properties;
+    private PlayerFileProperties(Map<String, String> values) {
+        this.values = values;
     }
 
     /**
@@ -57,8 +62,9 @@ public final class PlayerFileProperties {
             // Properties.load's complaint about malformed backslash-u escapes.
             throw new PlayerFileFormatException(kind + " " + identity + " is not a properties file: " + e.getMessage());
         }
-        checkFormat(kind, identity, properties, supportedFormat);
-        return new PlayerFileProperties(properties);
+        Map<String, String> normalized = normalize(properties);
+        checkFormat(kind, identity, normalized, supportedFormat);
+        return new PlayerFileProperties(normalized);
     }
 
     /**
@@ -131,12 +137,33 @@ public final class PlayerFileProperties {
     }
 
     private String text(String key) {
-        return properties.getProperty(key, "").strip();
+        return values.getOrDefault(key, "");
     }
 
-    private static void checkFormat(String kind, String identity, Properties properties, int supportedFormat)
+    private static Map<String, String> normalize(Properties properties) {
+        Map<String, String> normalized = new HashMap<>(properties.size());
+        // Sort raw keys so Hashtable iteration order never affects precedence between padded variants,
+        // and let an exact (unpadded) key always override any whitespace-padded variant.
+        List<String> rawKeys = new ArrayList<>(properties.stringPropertyNames());
+        Collections.sort(rawKeys);
+        for (String rawKey : rawKeys) {
+            String key = rawKey.strip();
+            if (key.isEmpty()) {
+                continue;
+            }
+            String value = properties.getProperty(rawKey, "").strip();
+            if (rawKey.equals(key)) {
+                normalized.put(key, value);
+            } else {
+                normalized.putIfAbsent(key, value);
+            }
+        }
+        return Map.copyOf(normalized);
+    }
+
+    private static void checkFormat(String kind, String identity, Map<String, String> values, int supportedFormat)
             throws PlayerFileFormatException {
-        String format = properties.getProperty("format", "").strip();
+        String format = values.getOrDefault("format", "");
         if (format.isEmpty()) {
             throw new PlayerFileFormatException(kind + " " + identity + " has no format");
         }

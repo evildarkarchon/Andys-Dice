@@ -28,8 +28,10 @@ import java.util.stream.Stream;
 /**
  * Shared built-in resource loader and Player File folder scanner for Dice Sets and Trays (ADR-0009, ADR-0010).
  * Pure and log-free: returns skipped files and folder listing errors as immutable data on {@link Catalogue}.
+ *
+ * @param <T> the entry type loaded into each {@link Catalogue}
  */
-public final class LookLoader {
+public final class LookLoader<T> {
 
     /**
      * Windows Explorer's order (case ignored), with an exact comparison breaking ties so the order is total on a
@@ -57,34 +59,45 @@ public final class LookLoader {
         T parse(String identity, String text) throws PlayerFileFormatException;
     }
 
-    private LookLoader() {}
+    private final Class<?> resourceAnchor;
+    private final String kind;
+    private final String extension;
+    private final List<String> builtInIdentities;
+    private final Parser<T> parser;
+    private final Function<T, String> identity;
 
     /**
-     * Loads the built-in resources packaged beside {@code resourceAnchor} in the given order using strict UTF-8
+     * Creates an immutable loader for one Look kind (Dice Sets or Trays).
+     *
+     * @param resourceAnchor the class whose package holds the built-in resources
+     * @param kind human-readable kind name for error messages and skip reasons
+     * @param extension the file extension including the dot, matched ignoring case
+     * @param builtInIdentities built-in identities in display order
+     * @param parser parses each resource or Player File's UTF-8 text
+     * @param identity extracts an entry's identity
+     * @throws NullPointerException if any argument or element of {@code builtInIdentities} is {@code null}
+     */
+    public LookLoader(Class<?> resourceAnchor, String kind, String extension, List<String> builtInIdentities,
+            Parser<T> parser, Function<T, String> identity) {
+        this.resourceAnchor = Objects.requireNonNull(resourceAnchor, "resourceAnchor");
+        this.kind = Objects.requireNonNull(kind, "kind");
+        this.extension = Objects.requireNonNull(extension, "extension");
+        this.builtInIdentities = List.copyOf(Objects.requireNonNull(builtInIdentities, "builtInIdentities"));
+        this.parser = Objects.requireNonNull(parser, "parser");
+        this.identity = Objects.requireNonNull(identity, "identity");
+    }
+
+    /**
+     * Loads the built-in resources packaged beside {@code resourceAnchor} in the configured order using strict UTF-8
      * decoding.
      *
-     * @param <T> the entry type
-     * @param resourceAnchor the class whose package holds the built-in resources
-     * @param kind human-readable kind name for error messages
-     * @param extension the file extension including the dot
-     * @param identities built-in identities in display order
-     * @param parser parses each resource's UTF-8 text
-     * @param identity extracts an entry's identity
      * @return the built-in catalogue
      * @throws IllegalStateException if a built-in resource is missing, not valid UTF-8, or fails to parse
      * @throws UncheckedIOException if reading a built-in resource fails with another I/O error
      */
-    public static <T> Catalogue<T> loadBuiltIn(Class<?> resourceAnchor, String kind, String extension,
-            List<String> identities, Parser<T> parser, Function<T, String> identity) {
-        Objects.requireNonNull(resourceAnchor, "resourceAnchor");
-        Objects.requireNonNull(kind, "kind");
-        Objects.requireNonNull(extension, "extension");
-        Objects.requireNonNull(identities, "identities");
-        Objects.requireNonNull(parser, "parser");
-        Objects.requireNonNull(identity, "identity");
-
-        List<T> items = new ArrayList<>(identities.size());
-        for (String itemIdentity : identities) {
+    public Catalogue<T> loadBuiltIn() {
+        List<T> items = new ArrayList<>(builtInIdentities.size());
+        for (String itemIdentity : builtInIdentities) {
             String resource = itemIdentity + extension;
             try (InputStream in = resourceAnchor.getResourceAsStream(resource)) {
                 if (in == null) {
@@ -106,30 +119,21 @@ public final class LookLoader {
      * Loads built-ins followed by valid Player Files directly in {@code folder}, in Explorer file-name order. Never
      * creates, writes, renames, or touches any folder or file.
      *
-     * @param <T> the entry type
      * @param builtIn the built-in catalogue
      * @param folder the folder to scan
-     * @param kind human-readable kind name for skip reasons
-     * @param extension the file extension including the dot, matched ignoring case
-     * @param parser parses each file's UTF-8 text
-     * @param identity extracts an entry's identity
      * @return the loaded catalogue
+     * @throws NullPointerException if {@code builtIn} or {@code folder} is {@code null}
      */
-    public static <T> Catalogue<T> loadFolder(Catalogue<T> builtIn, Path folder, String kind, String extension,
-            Parser<T> parser, Function<T, String> identity) {
+    public Catalogue<T> loadFolder(Catalogue<T> builtIn, Path folder) {
         Objects.requireNonNull(builtIn, "builtIn");
         Objects.requireNonNull(folder, "folder");
-        Objects.requireNonNull(kind, "kind");
-        Objects.requireNonNull(extension, "extension");
-        Objects.requireNonNull(parser, "parser");
-        Objects.requireNonNull(identity, "identity");
 
         if (!Files.isDirectory(folder)) {
             return builtIn;
         }
         List<Path> files;
         try (Stream<Path> listed = Files.list(folder)) {
-            files = listed.filter(file -> isPlayerFile(file, extension))
+            files = listed.filter(this::isPlayerFile)
                     .sorted(Comparator.comparing(file -> file.getFileName().toString(), FILE_NAME_ORDER))
                     .toList();
         } catch (IOException e) {
@@ -180,7 +184,7 @@ public final class LookLoader {
     }
 
     /** A regular file directly in the folder with the extension (in any case) and a stem before it. */
-    private static boolean isPlayerFile(Path file, String extension) {
+    private boolean isPlayerFile(Path file) {
         String name = file.getFileName().toString();
         return name.length() > extension.length()
                 && name.regionMatches(true, name.length() - extension.length(), extension, 0, extension.length())
@@ -207,8 +211,13 @@ public final class LookLoader {
                 .toString();
     }
 
-    /** Formats a message as a sentence, using a readable fallback if the message is {@code null} or blank. */
-    private static String sentence(String message) {
+    /**
+     * Formats a message as a sentence, using a readable fallback if the message is {@code null} or blank.
+     *
+     * @param message the raw message, or {@code null}
+     * @return the stripped message ending in a full stop, or {@code "it can't be read."} when {@code null} or blank
+     */
+    public static String sentence(String message) {
         String text = message == null || message.isBlank() ? "it can't be read" : message.strip();
         return text.endsWith(".") ? text : text + ".";
     }

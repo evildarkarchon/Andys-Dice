@@ -5,7 +5,6 @@ import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.core.tray.Trays;
-import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -52,11 +51,9 @@ record LookCatalogue(Catalogue<DiceSet> diceSets, Catalogue<Tray> trays) {
         Catalogue<Tray> trays = Trays.load(dataFolder.resolve(Trays.FOLDER));
         report(diceSets, notices);
         report(trays, notices);
-        long playerDiceSets = diceSets.all().stream().filter(diceSets::isPlayerFile).count();
-        long playerTrays = trays.all().stream().filter(trays::isPlayerFile).count();
         int skipped = diceSets.skipped().size() + trays.skipped().size();
-        LOG.log(Level.INFO, "Player Files: " + playerDiceSets + " Dice Sets and " + playerTrays
-                + " Trays read, " + skipped + " skipped, from " + dataFolder);
+        LOG.log(Level.INFO, "Player Files: " + diceSets.playerFileCount() + " Dice Sets and "
+                + trays.playerFileCount() + " Trays read, " + skipped + " skipped, from " + dataFolder);
         return new LookCatalogue(diceSets, trays);
     }
 
@@ -67,17 +64,10 @@ record LookCatalogue(Catalogue<DiceSet> diceSets, Catalogue<Tray> trays) {
             Path name = error.folder().getFileName();
             String folderName = name != null ? name.toString() : error.folder().toString();
             notices.accept(new Notice("The " + folderName + " folder couldn't be read",
-                    folderErrorDetail(error.cause())));
+                    "None of its files were loaded: " + error.reason()));
         });
         for (Catalogue.Skipped skipped : catalogue.skipped()) {
             notices.accept(new Notice(skipped.fileName() + " was skipped", skipped.reason()));
         }
-    }
-
-    /** Formats a folder listing failure's cause as the Notice detail, guarding against {@code null} or blank text. */
-    private static String folderErrorDetail(IOException cause) {
-        String message = cause.getMessage();
-        String text = message == null || message.isBlank() ? "it can't be read" : message.strip();
-        return "None of its files were loaded: " + (text.endsWith(".") ? text : text + ".");
     }
 }

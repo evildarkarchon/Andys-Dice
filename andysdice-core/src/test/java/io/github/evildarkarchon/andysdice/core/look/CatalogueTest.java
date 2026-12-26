@@ -31,6 +31,7 @@ class CatalogueTest {
         assertThat(catalogue.fallback()).isEqualTo(new Entry("01-first", "First"));
         assertThat(catalogue.skipped()).isEmpty();
         assertThat(catalogue.folderError()).isEmpty();
+        assertThat(catalogue.playerFileCount()).isZero();
         assertThatThrownBy(() -> catalogue.all().add(new Entry("extra", "Extra")))
                 .isInstanceOf(UnsupportedOperationException.class);
     }
@@ -100,7 +101,16 @@ class CatalogueTest {
         assertThat(catalogue.isPlayerFile(player)).isTrue();
         assertThat(catalogue.isPlayerFile(new Entry("OPAL", "Case variant"))).isTrue();
         assertThat(catalogue.isPlayerFile(new Entry("other", "Other"))).isFalse();
+        assertThat(catalogue.playerFileCount()).isEqualTo(1);
         assertThatThrownBy(() -> catalogue.isPlayerFile(null)).isInstanceOf(NullPointerException.class);
+
+        Catalogue<Entry> withTwo = new Catalogue<>(
+                List.of(builtIn, player, new Entry("Amber", "Player Amber")),
+                Entry::identity,
+                Set.of("opal", "OPAL", "Amber"),
+                List.of(),
+                Optional.empty());
+        assertThat(withTwo.playerFileCount()).isEqualTo(2);
     }
 
     @Test
@@ -124,6 +134,26 @@ class CatalogueTest {
         assertThat(catalogue.folderError()).contains(error);
         assertThat(catalogue.folderError().orElseThrow().folder()).isEqualTo(Path.of("dicesets"));
         assertThat(catalogue.folderError().orElseThrow().cause()).isSameAs(cause);
+    }
+
+    @Test
+    void folderErrorReasonFormatsCauseMessageAsSentenceWithCleanFallback() {
+        Path folder = Path.of("dicesets");
+
+        assertThat(new Catalogue.FolderError(folder, new IOException("access denied")).reason())
+                .isEqualTo("access denied.");
+        assertThat(new Catalogue.FolderError(folder, new IOException("  access denied  ")).reason())
+                .isEqualTo("access denied.");
+        assertThat(new Catalogue.FolderError(folder, new IOException("permission denied.")).reason())
+                .isEqualTo("permission denied.");
+        assertThat(new Catalogue.FolderError(folder, new IOException((String) null)).reason())
+                .isEqualTo("it can't be read.");
+        assertThat(new Catalogue.FolderError(folder, new IOException("")).reason())
+                .isEqualTo("it can't be read.");
+        assertThat(new Catalogue.FolderError(folder, new IOException("   ")).reason())
+                .isEqualTo("it can't be read.");
+        assertThat(new Catalogue.FolderError(folder, new IOException("\u2003\u3000")).reason())
+                .isEqualTo("it can't be read.");
     }
 
     @Test
