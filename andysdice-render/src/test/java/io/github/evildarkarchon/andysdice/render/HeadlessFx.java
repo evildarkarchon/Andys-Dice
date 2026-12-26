@@ -12,16 +12,28 @@ import javafx.application.Platform;
  * Starts JavaFX once per test JVM on its built-in headless platform (ADR-0011), so the bridge's JavaFX end runs
  * without a desktop session, and runs test code on the JavaFX Application Thread.
  *
- * <p>The platform's flags are {@link HeadlessPlatform}'s, the one owner of them for every module's tests; swapping
- * them there is how to watch the same tests in real windows.
+ * <p>The headless flags live in the parent POM's {@code andysdice.headlessFx} Surefire property, the single owner for
+ * every module's tests; pass {@code -Dandysdice.headlessFx=} to run the same tests in real windows without editing any
+ * source file.
  */
 final class HeadlessFx {
 
+    private static boolean started;
+
     private HeadlessFx() {}
 
-    /** Starts the toolkit on the headless platform if no test has yet ({@link HeadlessPlatform#start}). */
-    static void start() {
-        HeadlessPlatform.start();
+    /**
+     * Starts the toolkit once per test JVM if no test has yet, and keeps it running when the last window closes so one
+     * test closing its window doesn't stop the toolkit for the next. Call from any thread other than the JavaFX
+     * Application Thread.
+     */
+    static synchronized void start() {
+        if (started) {
+            return;
+        }
+        Platform.startup(() -> {});
+        Platform.setImplicitExit(false);
+        started = true;
     }
 
     /**
