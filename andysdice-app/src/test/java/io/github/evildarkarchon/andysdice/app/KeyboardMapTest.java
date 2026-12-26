@@ -10,6 +10,7 @@ import java.util.Optional;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
+import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.stage.Popup;
 import org.junit.jupiter.api.AfterEach;
@@ -185,6 +186,56 @@ class KeyboardMapTest extends HeadlessUiTest {
     }
 
     @Test
+    void ctrlLHidesAnOpenErrorPopupWhileFocusingAndSelectingAll() throws Exception {
+        showErrorPopup("2d6+1d7kh1");
+
+        ctrl(KeyCode.L);
+
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(focusOwner()).isSameAs(ui().expressionBox());
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("2d6+1d7kh1");
+    }
+
+    @Test
+    void ctrlRHidesAnOpenErrorPopupWhileMovingFocusToTheResultStrip() throws Exception {
+        showErrorPopup("2d6+1d7kh1");
+
+        ctrl(KeyCode.R);
+
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(focusOwner()).isSameAs(ui().resultStrip());
+    }
+
+    @Test
+    void ctrlSHidesAnOpenErrorPopupBeforeOpeningNewSavedRoll() throws Exception {
+        showErrorPopup("2d6+1d7kh1");
+
+        ctrl(KeyCode.S);
+
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> saved().dialog().isPresent())).isTrue();
+        assertThat(fromFx(() -> saved().dialog().orElseThrow().expressionField().getText())).isEqualTo("2d6+1d7kh1");
+        onFx(() -> saved().dialog().orElseThrow().dialog().close());
+    }
+
+    @Test
+    void ctrlOneToFourLeaveAnOpenErrorPopupVisibleWhileFocusRemainsInTheBox() throws Exception {
+        showErrorPopup("2d6+1d7kh1");
+
+        List<Tab> picked = new ArrayList<>();
+        for (KeyCode digit : List.of(KeyCode.DIGIT1, KeyCode.DIGIT2, KeyCode.DIGIT3, KeyCode.DIGIT4)) {
+            ctrl(digit);
+            picked.add(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem()));
+            assertThat(fromFx(() -> entry().errorPopup().isShowing())).as("after Ctrl+%s", digit).isTrue();
+            assertThat(focusOwner()).as("focus after Ctrl+%s", digit).isSameAs(ui().expressionBox());
+            assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).as("selection after Ctrl+%s", digit)
+                    .isEqualTo("d7");
+        }
+
+        assertThat(picked).containsExactly(ui().savedTab(), ui().historyTab(), ui().lookTab(), ui().settingsTab());
+    }
+
+    @Test
     void noSingleLetterOrDigitDoesAnythingButType() throws Exception {
         List<KeyCode> keys = new ArrayList<>();
         for (KeyCode code : KeyCode.values()) {
@@ -294,6 +345,45 @@ class KeyboardMapTest extends HeadlessUiTest {
     }
 
     @Test
+    void escClosingALeakyPopupWhileEditingInlineDoesNotAlsoCancelTheEdit() throws Exception {
+        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
+        restartApp();
+        rollWithARollQueued();
+        selectSavedRoll();
+        onFx(() -> robot().keyType(KeyCode.F2));
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        Node editorFocus = focusOwner();
+        assertThat(editorFocus).isInstanceOf(TextField.class).isNotSameAs(ui().expressionBox());
+
+        Popup leaky = fromFx(() -> {
+            Popup popup = new Popup();
+            popup.getContent().add(new Label("A popup"));
+            popup.setHideOnEscape(true);
+            popup.setConsumeAutoHidingEvents(false);
+            popup.show(stage);
+            return popup;
+        });
+        assertThat(fromFx(leaky::isShowing)).isTrue();
+        assertThat(focusOwner()).isSameAs(editorFocus);
+
+        esc();
+
+        assertThat(fromFx(leaky::isShowing)).isFalse();
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        assertThat(queued()).contains("1d8");
+
+        esc();
+
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
+        assertThat(focusOwner()).isSameAs(saved().list());
+        assertThat(queued()).contains("1d8");
+
+        esc();
+
+        assertThat(queued()).isEmpty();
+    }
+
+    @Test
     void escInADialogIsCancelAndTheQueuedRollStays() throws Exception {
         rollWithARollQueued();
         ctrl(KeyCode.S);
@@ -335,6 +425,7 @@ class KeyboardMapTest extends HeadlessUiTest {
 
         esc();
         assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
+        assertThat(focusOwner()).isSameAs(saved().list());
         assertThat(queued()).contains("1d8");
 
         esc();
@@ -355,6 +446,27 @@ class KeyboardMapTest extends HeadlessUiTest {
 
         esc();
         assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
+        assertThat(focusOwner()).isSameAs(ui().expressionBox());
+        assertThat(queued()).contains("1d8");
+    }
+
+    @Test
+    void cancellingAnInlineEditAfterSwitchingTabsLeavesFocusUntouched() throws Exception {
+        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
+        restartApp();
+        rollWithARollQueued();
+        selectSavedRoll();
+        onFx(() -> robot().keyType(KeyCode.F2));
+        // Ctrl+2 switches to History; focus leaves the hidden Saved tab and moves to the tab bar.
+        ctrl(KeyCode.DIGIT2);
+        assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        assertThat(focusOwner()).isSameAs(ui().tabs());
+
+        esc();
+        assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
+        assertThat(focusOwner()).isSameAs(ui().tabs());
+        assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
         assertThat(queued()).contains("1d8");
     }
 
@@ -400,6 +512,16 @@ class KeyboardMapTest extends HeadlessUiTest {
             saved().list().requestFocus();
             saved().list().getSelectionModel().select(0);
         });
+    }
+
+    /** Submits an invalid expression in the box so {@link ErrorPopup} is showing over its span. */
+    private void showErrorPopup(String badExpression) throws Exception {
+        onFx(() -> {
+            ui().expressionBox().requestFocus();
+            ui().expressionBox().setText(badExpression);
+            robot().keyType(KeyCode.ENTER);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
     }
 
     private Optional<String> queued() throws Exception {

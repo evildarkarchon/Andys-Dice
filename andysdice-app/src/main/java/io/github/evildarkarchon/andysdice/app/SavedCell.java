@@ -10,8 +10,6 @@ import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TextField;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
@@ -23,7 +21,7 @@ import javafx.scene.layout.VBox;
  * One Saved Roll in the Saved tab's list (spec §3.2 "Saved tab"): its name and expression, a warning mark and the
  * parse error's message if it no longer parses, then the icon buttons up, down, edit and delete. While the
  * {@link SavedTab} edits this row, the cell shows the inline editor instead: a name field, an expression field, the
- * refusal's message and Save / Cancel. Enter in either field saves, Esc cancels.
+ * refusal's message and Save / Cancel. Enter in either field saves; Esc ({@link KeyboardMap}) cancels.
  *
  * <p>A primary click copies the Saved Roll into the box and a double-click rolls it (its first click has copied it
  * already); clicks on the icon buttons do only what the button does. The icon buttons aren't focus-traversable: the
@@ -110,14 +108,6 @@ final class SavedCell extends ListCell<SavedRoll> {
         editButtons.getStyleClass().add("saved-edit-buttons");
         editor = new VBox(nameField, expressionField, editError, editButtons);
         editor.getStyleClass().add("saved-editor");
-        // A filter, so Esc cancels the edit before a text field or the list sees it, and is used up: it never
-        // also cancels the Queued Roll (spec §3.2 "Keyboard": an inline edit takes Esc before the queue does).
-        editor.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (event.getCode() == KeyCode.ESCAPE) {
-                tab.cancelEdit();
-                event.consume();
-            }
-        });
 
         // A pref width of 0 lets the list fit cells to its width (no sideways scrolling); the content follows it.
         setPrefWidth(0);
