@@ -6,7 +6,6 @@ import java.util.Objects;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.collections.WeakListChangeListener;
-import javafx.scene.Node;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
 import javafx.scene.control.Tooltip;
@@ -163,9 +162,9 @@ final class KeyboardMap {
      */
     private void pickTab(Tab tab) {
         Tab before = ui.tabs().getSelectionModel().getSelectedItem();
-        Node focus = ui.getScene() == null ? null : ui.getScene().getFocusOwner();
+        boolean focusInBefore = before != null && before != tab && ui.focusWithin(before.getContent());
         ui.tabs().getSelectionModel().select(tab);
-        if (before != tab && focus != null && before != null && RollUi.within(focus, before.getContent())) {
+        if (focusInBefore) {
             ui.tabs().requestFocus();
         }
     }

@@ -77,7 +77,7 @@ final class RollEntry {
     }
 
     /**
-     * Replaces the box's text with an expression (from a Saved Roll or Roll History entry, spec §3.2 "Entry"), hides
+     * Replaces the box's text with an expression (from a Saved Roll or Roll History, spec §3.2 "Entry"), hides
      * any open {@link ErrorPopup} even when the text did not change, and puts the caret at the end without changing
      * focus so list keys keep working. Does nothing once the session has failed ({@link RollUi#failed}).
      *

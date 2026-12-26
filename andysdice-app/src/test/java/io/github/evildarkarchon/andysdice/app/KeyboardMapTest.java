@@ -327,15 +327,8 @@ class KeyboardMapTest extends HeadlessUiTest {
         playToRest();
         rollWithARollQueued();
         for (Node focus : List.of(ui().expressionBox(), history().list())) {
-            Popup leaky = fromFx(() -> {
-                Popup popup = new Popup();
-                popup.getContent().add(new Label("A popup"));
-                popup.setHideOnEscape(true);
-                popup.setConsumeAutoHidingEvents(false);
-                focus.requestFocus();
-                popup.show(stage);
-                return popup;
-            });
+            onFx(focus::requestFocus);
+            Popup leaky = showLeakyPopup();
 
             esc();
 
@@ -346,24 +339,11 @@ class KeyboardMapTest extends HeadlessUiTest {
 
     @Test
     void escClosingALeakyPopupWhileEditingInlineDoesNotAlsoCancelTheEdit() throws Exception {
-        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
-        restartApp();
-        rollWithARollQueued();
-        selectSavedRoll();
-        onFx(() -> robot().keyType(KeyCode.F2));
-        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        openInlineEditWithQueuedRoll();
         Node editorFocus = focusOwner();
         assertThat(editorFocus).isInstanceOf(TextField.class).isNotSameAs(ui().expressionBox());
 
-        Popup leaky = fromFx(() -> {
-            Popup popup = new Popup();
-            popup.getContent().add(new Label("A popup"));
-            popup.setHideOnEscape(true);
-            popup.setConsumeAutoHidingEvents(false);
-            popup.show(stage);
-            return popup;
-        });
-        assertThat(fromFx(leaky::isShowing)).isTrue();
+        Popup leaky = showLeakyPopup();
         assertThat(focusOwner()).isSameAs(editorFocus);
 
         esc();
@@ -416,12 +396,7 @@ class KeyboardMapTest extends HeadlessUiTest {
 
     @Test
     void escCancelsAnInlineEditBeforeTheQueuedRoll() throws Exception {
-        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
-        restartApp();
-        rollWithARollQueued();
-        selectSavedRoll();
-        onFx(() -> robot().keyType(KeyCode.F2));
-        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        openInlineEditWithQueuedRoll();
 
         esc();
         assertThat(fromFx(() -> saved().editingIndex())).isEqualTo(-1);
@@ -434,11 +409,7 @@ class KeyboardMapTest extends HeadlessUiTest {
 
     @Test
     void anInlineEditLeftOpenIsCancelledByEscBeforeTheQueuedRollWhereverFocusHasGone() throws Exception {
-        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
-        restartApp();
-        rollWithARollQueued();
-        selectSavedRoll();
-        onFx(() -> robot().keyType(KeyCode.F2));
+        openInlineEditWithQueuedRoll();
         // Ctrl+L takes focus back to the box with the edit still open.
         ctrl(KeyCode.L);
         assertThat(fromFx(() -> saved().editingIndex())).isZero();
@@ -452,11 +423,7 @@ class KeyboardMapTest extends HeadlessUiTest {
 
     @Test
     void cancellingAnInlineEditAfterSwitchingTabsLeavesFocusUntouched() throws Exception {
-        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
-        restartApp();
-        rollWithARollQueued();
-        selectSavedRoll();
-        onFx(() -> robot().keyType(KeyCode.F2));
+        openInlineEditWithQueuedRoll();
         // Ctrl+2 switches to History; focus leaves the hidden Saved tab and moves to the tab bar.
         ctrl(KeyCode.DIGIT2);
         assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
@@ -502,6 +469,30 @@ class KeyboardMapTest extends HeadlessUiTest {
         });
         assertThat(fromFx(() -> rollState().underWay())).isTrue();
         assertThat(queued()).contains("1d8");
+    }
+
+    /** Starts with one Saved Roll, queues 1d8 behind a moving Roll, and opens its inline edit with F2. */
+    private void openInlineEditWithQueuedRoll() throws Exception {
+        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
+        restartApp();
+        rollWithARollQueued();
+        selectSavedRoll();
+        onFx(() -> robot().keyType(KeyCode.F2));
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+    }
+
+    /** Shows a popup over the window that hides on Esc without consuming the key event. */
+    private Popup showLeakyPopup() throws Exception {
+        Popup leaky = fromFx(() -> {
+            Popup popup = new Popup();
+            popup.getContent().add(new Label("A popup"));
+            popup.setHideOnEscape(true);
+            popup.setConsumeAutoHidingEvents(false);
+            popup.show(stage);
+            return popup;
+        });
+        assertThat(fromFx(leaky::isShowing)).isTrue();
+        return leaky;
     }
 
     /** Opens the Saved tab and puts focus on its first Saved Roll. */

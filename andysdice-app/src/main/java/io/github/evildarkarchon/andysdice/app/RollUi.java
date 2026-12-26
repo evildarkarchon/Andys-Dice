@@ -360,13 +360,21 @@ final class RollUi extends BorderPane {
     }
 
     /**
-     * Tells whether a node is {@code ancestor} itself or a descendant of it in the scene graph.
+     * Tells whether this UI's scene focus owner is {@code ancestor} itself or a descendant of it in the scene graph.
      *
-     * @param node the node to check, or {@code null}
      * @param ancestor the possible ancestor, or {@code null}
-     * @return {@code true} if {@code node} is {@code ancestor} or has {@code ancestor} on its parent chain
+     * @return {@code true} if this UI is in a scene whose focus owner is {@code ancestor} or has {@code ancestor} on
+     *     its parent chain
      */
-    static boolean within(Node node, Node ancestor) {
+    boolean focusWithin(Node ancestor) {
+        if (ancestor == null || getScene() == null) {
+            return false;
+        }
+        return within(getScene().getFocusOwner(), ancestor);
+    }
+
+    /** Tells whether a node is {@code ancestor} itself or a descendant of it in the scene graph. */
+    private static boolean within(Node node, Node ancestor) {
         for (Node at = node; at != null; at = at.getParent()) {
             if (at == ancestor) {
                 return true;

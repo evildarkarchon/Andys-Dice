@@ -339,8 +339,7 @@ class HistoryTabTest extends HeadlessUiTest {
         HistoryCell cell = cells().getFirst();
 
         // Click copies into the box and clears ErrorPopup.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         click(cell, 1);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("2d6+3");
@@ -348,8 +347,7 @@ class HistoryTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
 
         // Space on the list clears ErrorPopup and keeps focus in the History list.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         onFx(() -> {
             history().list().requestFocus();
             history().list().getSelectionModel().select(0);
@@ -363,8 +361,7 @@ class HistoryTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
 
         // Context menu "Copy into the box" clears ErrorPopup.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         rightClick(cell);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
         onFx(() -> item("Copy into the box").fire());
@@ -374,8 +371,7 @@ class HistoryTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(5);
 
         // Double-click rolls again, clears ErrorPopup, focuses box with all selected, and drops any Saved Roll name.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         faces.then(2, 3);
         click(cell, 2);
         onFx(() -> {});
@@ -386,8 +382,7 @@ class HistoryTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).isEmpty();
 
         // Enter on the list rolls again, clears ErrorPopup, and focuses box with all selected.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         onFx(() -> {
             history().list().requestFocus();
             history().list().getSelectionModel().select(0);
@@ -402,8 +397,7 @@ class HistoryTabTest extends HeadlessUiTest {
 
         // Context menu "Roll again" clears ErrorPopup and focuses box with all selected.
         HistoryCell latest = cells().getFirst();
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         rightClick(latest);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
         faces.then(1, 2);
@@ -517,6 +511,12 @@ class HistoryTabTest extends HeadlessUiTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Submits an invalid expression in the box so {@link ErrorPopup} is showing over its span. */
+    private void showErrorPopup(String badExpression) throws Exception {
+        roll(badExpression);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
     }
 
     /** Clicks a cell with the primary button, as the {@code count}th click of a run. */

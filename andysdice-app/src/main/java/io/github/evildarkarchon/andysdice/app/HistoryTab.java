@@ -128,7 +128,7 @@ final class HistoryTab {
      *
      * @param ui the Roll UI whose History tab receives the list
      * @param controller the roll controller listened to for revealed Rolls
-     * @param entry Roll Expression box owner, used to copy and roll History entries again
+     * @param entry Roll Expression box owner, used to copy and roll past Rolls from Roll History again
      * @param persistence where {@code history.txt} is kept
      * @param clock now, for each revealed Roll's instant and for "Today", in the system time zone
      * @return the tab's content and actions

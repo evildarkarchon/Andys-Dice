@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import javafx.geometry.Bounds;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -165,11 +166,7 @@ class SavedTabTest extends HeadlessUiTest {
         roll("1d6+2");
         playToRest();
         HistoryCell cell = historyCells().getFirst();
-        onFx(() -> {
-            Bounds screen = cell.localToScreen(cell.getBoundsInLocal());
-            cell.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
-                    screen.getMinX() + 10, screen.getMinY() + 10, false, null));
-        });
+        rightClick(cell);
         assertThat(fromFx(() -> history().menu().getItems())).extracting(MenuItem::getText)
                 .containsExactly("Roll again", "Copy into the box", "Save as a Saved Roll…");
         onFx(() -> ui().expressionBox().setText("something else"));
@@ -192,8 +189,7 @@ class SavedTabTest extends HeadlessUiTest {
         playToRest();
 
         // + New Saved Roll button clears ErrorPopup and pre-fills the box's text.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         onFx(() -> saved().newButton().fire());
         SavedRollDialog fromButton = fromFx(() -> saved().dialog().orElseThrow());
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
@@ -201,8 +197,7 @@ class SavedTabTest extends HeadlessUiTest {
         onFx(() -> fromButton.cancelButton().fire());
 
         // Ctrl+S clears ErrorPopup and pre-fills the box's text.
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         onFx(() -> {
             robot().keyPress(KeyCode.CONTROL);
             robot().keyType(KeyCode.S);
@@ -215,13 +210,8 @@ class SavedTabTest extends HeadlessUiTest {
 
         // History's "Save as a Saved Roll…" clears ErrorPopup and pre-fills the History Roll's expression.
         HistoryCell cell = historyCells().getFirst();
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
-        onFx(() -> {
-            Bounds screen = cell.localToScreen(cell.getBoundsInLocal());
-            cell.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
-                    screen.getMinX() + 10, screen.getMinY() + 10, false, null));
-        });
+        showErrorPopup("1d7");
+        rightClick(cell);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
         onFx(() -> history().menu().getItems().get(2).fire());
         SavedRollDialog fromHistory = fromFx(() -> saved().dialog().orElseThrow());
@@ -352,8 +342,7 @@ class SavedTabTest extends HeadlessUiTest {
         load("Fireball\t8d6\nDagger\t1d4+2\n");
         cells();
 
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
 
         onFx(() -> {
             saved().list().requestFocus();
@@ -368,14 +357,12 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
 
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         click(cells().get(1), 1);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("1d4+2");
 
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         faces.then(3);
         onFx(() -> {
             saved().list().requestFocus();
@@ -389,8 +376,7 @@ class SavedTabTest extends HeadlessUiTest {
         playToRest();
         assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
 
-        roll("1d7");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("1d7");
         faces.then(4);
         click(cells().get(1), 2);
         onFx(() -> {});
@@ -650,8 +636,7 @@ class SavedTabTest extends HeadlessUiTest {
         SavedCell cell = cells().getFirst();
 
         // Click on the unparseable Saved Roll while the exact same invalid text has the ErrorPopup up.
-        roll("3d7+2");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("3d7+2");
         click(cell, 1);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
         assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("3d7+2");
@@ -659,16 +644,14 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
 
         // Double-click on the same unparseable Saved Roll.
-        roll("3d7+2");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("3d7+2");
         click(cell, 2);
         assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
         assertThat(queuedRoll()).isEmpty();
 
         // Space on the list keeps focus in the Saved list and clears the ErrorPopup.
-        roll("3d7+2");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("3d7+2");
         onFx(() -> {
             saved().list().requestFocus();
             saved().list().getSelectionModel().select(0);
@@ -680,8 +663,7 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> rollState().underWay())).isFalse();
 
         // Enter on the list also keeps focus in the Saved list, starts no Roll, and clears the ErrorPopup.
-        roll("3d7+2");
-        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        showErrorPopup("3d7+2");
         onFx(() -> {
             saved().list().requestFocus();
             saved().list().getSelectionModel().select(0);
@@ -774,6 +756,21 @@ class SavedTabTest extends HeadlessUiTest {
 
     private static List<String> names(List<SavedCell> cells) throws Exception {
         return fromFx(() -> cells.stream().map(cell -> cell.name().getText()).toList());
+    }
+
+    /** Submits an invalid expression in the box so {@link ErrorPopup} is showing over its span. */
+    private void showErrorPopup(String badExpression) throws Exception {
+        roll(badExpression);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+    }
+
+    /** Asks for a node's context menu, as a right-click does. */
+    private static void rightClick(Node target) throws Exception {
+        onFx(() -> {
+            Bounds screen = target.localToScreen(target.getBoundsInLocal());
+            target.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
+                    screen.getMinX() + 10, screen.getMinY() + 10, false, null));
+        });
     }
 
     /** Clicks a cell with the primary button, as the {@code count}th click of a run. */

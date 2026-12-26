@@ -8,7 +8,6 @@ import java.util.Optional;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
@@ -223,8 +222,7 @@ final class SavedTab {
             return false;
         }
         int index = editing;
-        Node focus = ui.getScene() == null ? null : ui.getScene().getFocusOwner();
-        boolean focusInList = RollUi.within(focus, list);
+        boolean focusInList = ui.focusWithin(list);
         endEdit();
         list.getSelectionModel().select(index);
         if (focusInList) {
