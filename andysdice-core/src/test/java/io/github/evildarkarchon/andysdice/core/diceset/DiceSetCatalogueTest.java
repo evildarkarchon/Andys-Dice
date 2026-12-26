@@ -3,6 +3,7 @@ package io.github.evildarkarchon.andysdice.core.diceset;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;

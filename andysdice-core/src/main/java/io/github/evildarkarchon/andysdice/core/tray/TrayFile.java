@@ -1,6 +1,6 @@
 package io.github.evildarkarchon.andysdice.core.tray;
 
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;

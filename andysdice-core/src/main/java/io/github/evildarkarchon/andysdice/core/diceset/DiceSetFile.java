@@ -1,5 +1,6 @@
 package io.github.evildarkarchon.andysdice.core.diceset;
 
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
