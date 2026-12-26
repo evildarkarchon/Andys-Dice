@@ -439,7 +439,7 @@ are `io.github.evildarkarchon.andysdice.<module>` and artifact IDs `andysdice-<m
 | `app` | the JavaFX shell and Roll UI; persistence; the lock file; `--smoke-test`; wiring | all above | JavaFX |
 | `assembly` | the `jpackage` app-image and zip, `app\legal\`, the Failsafe smoke tests | `app` | — |
 
-The fake simulator lives in `core`'s test fixtures, and the stand-in tray (ADR-0011) in `app`'s.
+The fake simulator lives in `core`'s test fixtures, the soak harness in `physics`'s test tree, and the stand-in tray (ADR-0011) in `app`'s.
 
 **The decisions:**
 

@@ -6,7 +6,7 @@
 # - ci: the whole CI workflow (ci.yml: Windows mvn verify on Mesa, including the assembly's tests of the built
 #   app-image and zip; the no-Mesa GL fail-fast launch; Ubuntu), whose Windows job also hands on the zip it built
 #   and tested.
-# - soak: the nightly soak (soak.yml): 1,000 Throws per built-in Tray against core's Soak gates.
+# - soak: the nightly soak (soak.yml): 1,000 Throws per built-in Tray against physics' Soak gates.
 # - release: attaches that very zip to a GitHub Release of the tag, with docs/release-notes.md as its notes.
 #
 # Work docs/release-checklist.md before pushing the tag: it covers what only an eye or ear can judge.

@@ -367,7 +367,7 @@
         <!--
           The soak (ADR-0005, ADR-0013, ADR-0014): also runs the slow-tagged tests, chiefly physics' JoltSoakTest,
           which throws 1,000 20-Dice Rolls into each built-in Tray through the real planner and Jolt and fails on
-          core's Soak gates. Run by the nightly workflow: mvn verify -Psoak -pl andysdice-physics -am
+          physics' Soak gates. Run by the nightly workflow: mvn verify -Psoak -pl andysdice-physics -am
         -->
         <profile>
             <id>soak</id>

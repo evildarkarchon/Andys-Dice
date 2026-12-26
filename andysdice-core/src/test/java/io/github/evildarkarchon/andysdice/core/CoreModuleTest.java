@@ -8,6 +8,12 @@ import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.look.PlayerFileFormatException;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.planner.FailureReason;
+import io.github.evildarkarchon.andysdice.core.planner.PlannedDie;
+import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
+import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
+import io.github.evildarkarchon.andysdice.core.planner.ThrowKind;
+import io.github.evildarkarchon.andysdice.core.planner.ThrowPlanner;
 import io.github.evildarkarchon.andysdice.core.tray.FloorSurface;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.core.tray.TrayOutline;
@@ -67,6 +73,35 @@ class CoreModuleTest {
                         .map(ModuleDescriptor.Requires::name)
                         .collect(Collectors.toSet()))
                 .doesNotContain("java.logging");
+    }
+
+    @Test
+    void exportsOnlyTheNinePublicPackagesAndHidesCoreLookInternal() {
+        Set<String> exports = MODULE.getDescriptor().exports().stream()
+                .map(ModuleDescriptor.Exports::source)
+                .collect(Collectors.toSet());
+        assertThat(exports).containsExactlyInAnyOrder(
+                "io.github.evildarkarchon.andysdice.core.diceset",
+                "io.github.evildarkarchon.andysdice.core.expression",
+                "io.github.evildarkarchon.andysdice.core.facevalue",
+                "io.github.evildarkarchon.andysdice.core.geometry",
+                "io.github.evildarkarchon.andysdice.core.look",
+                "io.github.evildarkarchon.andysdice.core.planner",
+                "io.github.evildarkarchon.andysdice.core.playback",
+                "io.github.evildarkarchon.andysdice.core.simulation",
+                "io.github.evildarkarchon.andysdice.core.tray");
+        assertThat(MODULE.getPackages()).contains("io.github.evildarkarchon.andysdice.core.look.internal");
+    }
+
+    @Test
+    void exportsCorePlannerWithOnlyItsSixProductionPublicTypes() throws Exception {
+        assertThat(publicTypesIn("io.github.evildarkarchon.andysdice.core.planner")).containsExactlyInAnyOrder(
+                FailureReason.class,
+                PlannedDie.class,
+                PlannedThrow.class,
+                RollPlan.class,
+                ThrowKind.class,
+                ThrowPlanner.class);
     }
 
     @Test

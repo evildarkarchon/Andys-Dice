@@ -5,7 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.module.ModuleDescriptor;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,5 +43,34 @@ class PhysicsModuleTest {
     void isGrantedNativeAccess() {
         assertThat(MODULE.isNativeAccessEnabled()).isTrue();
         assertThatCode(() -> MemorySegment.NULL.reinterpret(1)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void exportsOnlyPhysicsWithOnlyItsTwoPublicTypes() throws Exception {
+        assertThat(MODULE.getDescriptor().exports().stream()
+                        .map(ModuleDescriptor.Exports::source)
+                        .collect(Collectors.toSet()))
+                .containsExactly("io.github.evildarkarchon.andysdice.physics");
+
+        Path classesRoot = Path.of(PhysicsWorker.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path packageDir = classesRoot.resolve("io/github/evildarkarchon/andysdice/physics");
+        List<Class<?>> publicTypes = new ArrayList<>();
+        try (Stream<Path> entries = Files.list(packageDir)) {
+            for (Path entry : entries.toList()) {
+                String fileName = entry.getFileName().toString();
+                if (!fileName.endsWith(".class") || fileName.contains("$")) {
+                    continue;
+                }
+                String className = "io.github.evildarkarchon.andysdice.physics."
+                        + fileName.substring(0, fileName.length() - ".class".length());
+                Class<?> type = Class.forName(className);
+                if (Modifier.isPublic(type.getModifiers())) {
+                    publicTypes.add(type);
+                }
+            }
+        }
+        assertThat(publicTypes).containsExactlyInAnyOrder(
+                PhysicsWorker.class,
+                JoltStartupException.class);
     }
 }
