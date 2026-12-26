@@ -155,13 +155,19 @@ class BenchTest {
         assertThat(result.timers().activeTasks()).isEmpty();
         assertThat(fromFx(() -> session.ui().expressionBox().getText())).isEqualTo(Bench.EXPRESSION);
 
-        String expected = expectedReport(Duration.ofMillis(2400), "met", 115, 10, "met", 400, 160,
-                "[400, 120, 80, 140, 90, 110, 130, 100, 150, 70, 160]", gpuReport(0.45), "met");
-        assertThat(result.printed()).isEqualTo(expected);
+        ByteArrayOutputStream expectedBytes = new ByteArrayOutputStream();
+        PrintStream expectedOut = new PrintStream(expectedBytes, true, StandardCharsets.UTF_8);
+        expectedOut.println("Launch to window: 2400 ms (budget 3000 ms: met; not a bench gate)");
+        expectedOut.println("Enter to first motion, 20d20rr<=10: median 115 ms of 10 warm Rolls (budget 150 ms: met)");
+        expectedOut.println("  cold 400 ms, slowest 160 ms; every Roll: "
+                + "[400, 120, 80, 140, 90, 110, 130, 100, 150, 70, 160]");
+        gpuReport(0.45).print(expectedOut);
+        expectedOut.println("Bench: met");
+        assertThat(result.printed()).isEqualTo(expectedBytes.toString(StandardCharsets.UTF_8));
     }
 
     @Test
-    void computesOddAndEvenWarmMediansExcludingColdRollAndChecksBudgetBoundary() throws Exception {
+    void computesOddWarmMedianExcludingColdRollAndMeetsExactBudgetBoundary() throws Exception {
         // Odd warm count (3): warm = [140, 150, 200] -> median 150 ms (exact budget boundary: met).
         RunResult oddMet = runFullBench(Duration.ofMillis(1000), new long[] {300, 140, 150, 200}, 0.40);
         assertThat(oddMet.exits()).containsExactly(0);
@@ -169,18 +175,22 @@ class BenchTest {
                 .contains("Enter to first motion, 20d20rr<=10: median 150 ms of 3 warm Rolls (budget 150 ms: met)")
                 .contains("  cold 300 ms, slowest 200 ms; every Roll: [300, 140, 150, 200]")
                 .contains("Bench: met");
+    }
 
+    @Test
+    void computesEvenWarmMedianExcludingColdRoll() throws Exception {
         // Even warm count (4): warm = [90, 200, 100, 110] -> median 105 ms, slowest 200 ms.
-        tearDown();
         RunResult evenMet = runFullBench(Duration.ofMillis(1000), new long[] {400, 90, 200, 100, 110}, 0.40);
         assertThat(evenMet.exits()).containsExactly(0);
         assertThat(evenMet.printed())
                 .contains("Enter to first motion, 20d20rr<=10: median 105 ms of 4 warm Rolls (budget 150 ms: met)")
                 .contains("  cold 400 ms, slowest 200 ms; every Roll: [400, 90, 200, 100, 110]")
                 .contains("Bench: met");
+    }
 
+    @Test
+    void exitsMissedWhenWarmMedianExceedsBudgetByOneMillisecond() throws Exception {
         // 1 ms past budget: warm = [151, 160, 90] -> median 151 ms -> MISSED (exit 5).
-        tearDown();
         RunResult missed = runFullBench(Duration.ofMillis(1000), new long[] {100, 151, 160, 90}, 0.40);
         assertThat(missed.exits()).containsExactly(Bench.MISSED);
         assertThat(missed.printed())
@@ -292,7 +302,7 @@ class BenchTest {
         });
 
         // Clean quiet window starts Roll 1.
-        completeTwoRolls(clock, tray, timers, 200, 90);
+        completeRolls(clock, tray, timers, 200, 90);
 
         // Stir camera during the quiet window before gpuBench().
         onFx(() -> {
@@ -341,7 +351,7 @@ class BenchTest {
                     .isEqualTo(Duration.ofMillis(300));
         });
 
-        completeTwoRolls(clock, tray, timers, 200, 90);
+        completeRolls(clock, tray, timers, 200, 90);
         onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
         assertThat(await(() -> !exits.isEmpty(), Duration.ofSeconds(10))).isTrue();
         assertThat(exits).containsExactly(0);
@@ -373,7 +383,7 @@ class BenchTest {
                     .isEqualTo(Duration.ofMillis(300));
         });
 
-        completeTwoRolls(clock, tray, timers, 200, 90);
+        completeRolls(clock, tray, timers, 200, 90);
         onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
         assertThat(await(() -> !exits.isEmpty(), Duration.ofSeconds(10))).isTrue();
         assertThat(exits).containsExactly(0);
@@ -454,7 +464,7 @@ class BenchTest {
         List<Integer> exits = new ArrayList<>();
 
         onFx(() -> Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, exits::add));
-        completeTwoRolls(clock, tray, timers, 200, 90);
+        completeRolls(clock, tray, timers, 200, 90);
         onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
 
         assertThat(await(() -> !exits.isEmpty(), Duration.ofSeconds(10))).isTrue();
@@ -467,8 +477,7 @@ class BenchTest {
     }
 
     @Test
-    void abortsSilentlyOnEntryWhenSessionAlreadyFailedOrRollAlreadyLost() throws Exception {
-        // Case 1: session.ui().failed() is already true before Bench.run.
+    void abortsSilentlyOnEntryWhenSessionAlreadyFailed() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         FailureGuard guard = new FailureGuard(null);
         List<Integer> failureQuits = new ArrayList<>();
@@ -485,37 +494,30 @@ class BenchTest {
             tray.onFramePresented(() -> {});
             Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, benchExits::add);
         });
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(benchExits).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
+    }
 
-        // Case 2: controller status is already RollStatus.Lost before Bench.run (even without FailurePanel).
-        tearDown();
-        PlaybackClock clock2 = new PlaybackClock();
-        HeldPhysics physics2 = new HeldPhysics(new ScriptedSimulator());
-        physics2.setHolding(true);
-        FakeBenchTray tray2 = openSession(clock2, physics2, opener -> {});
+    @Test
+    void abortsSilentlyOnEntryWhenRollAlreadyLost() throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
+        physics.setHolding(true);
+        FakeBenchTray tray = openSession(clock, physics, opener -> {});
         onFx(() -> {
             session.controller().roll(RollExpressions.valid("1d20"));
             session.controller().abandon();
         });
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
 
-        ByteArrayOutputStream bytes2 = new ByteArrayOutputStream();
-        PrintStream out2 = new PrintStream(bytes2, true, StandardCharsets.UTF_8);
-        FakeTimers timers2 = new FakeTimers();
-        List<Integer> benchExits2 = new ArrayList<>();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        FakeTimers timers = new FakeTimers();
+        List<Integer> benchExits = new ArrayList<>();
         onFx(() -> {
-            tray2.onFramePresented(() -> {});
-            Bench.run(session, tray2, Duration.ofMillis(1000), out2, 2, timers2, benchExits2::add);
+            tray.onFramePresented(() -> {});
+            Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, benchExits::add);
         });
-        assertThat(timers2.activeTasks()).isEmpty();
-        assertThat(tray2.frameCallback()).isNull();
-        assertThat(tray2.gpuBenchCalls()).isZero();
-        assertThat(bytes2.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(benchExits2).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, 0);
     }
 
     @Test
@@ -546,12 +548,7 @@ class BenchTest {
         onFx(() -> {});
 
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(benchExits).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
     }
 
     @Test
@@ -577,12 +574,7 @@ class BenchTest {
         onFx(() -> {});
 
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(benchExits).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
     }
 
     @Test
@@ -611,12 +603,51 @@ class BenchTest {
         onFx(() -> {});
 
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(benchExits).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
+    }
+
+    @Test
+    void abortsSilentlyWhenFrameArrivesAfterSessionFailedWithoutRecordingRoll() throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        FailureGuard guard = new FailureGuard(null);
+        List<Integer> failureQuits = new ArrayList<>();
+        HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
+        physics.setHolding(false);
+        FakeBenchTray tray = openSession(clock, physics,
+                opener -> opener.onFailure(guard, () -> failureQuits.add(AndysDice.RUNTIME_FAILED), true));
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        FakeTimers timers = new FakeTimers();
+        List<Integer> benchExits = new ArrayList<>();
+
+        onFx(() -> Bench.run(session, tray, Duration.ofMillis(1000), out, 3, timers, benchExits::add));
+        onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
+        onFx(() -> {});
+        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Playing.class);
+
+        // Roll reaches Rested before the frame callback arrives; a runtime failure then sets ui.failed() and abandons
+        // the controller without publishing RollStatus.Lost.
+        playToRest(clock);
+        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Rested.class);
+        guard.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GL context lost before frame callback"));
+        assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
+        onFx(() -> {});
+
+        assertThat(fromFx(() -> session.ui().failed())).isTrue();
+        assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Rested.class);
+        assertThat(tray.frameCallback()).isNotNull();
+        int nanoCallsBeforeFrame = timers.nanoTimeCalls();
+
+        // Late frame callback must abort before reading nanoTime() or recording a spurious Roll.
+        onFx(() -> {
+            timers.advanceMillis(100);
+            tray.presentFrame();
+        });
+
+        assertThat(timers.nanoTimeCalls()).isEqualTo(nanoCallsBeforeFrame);
+        assertThat(tray.shows()).isEqualTo(1);
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
     }
 
     @Test
@@ -650,18 +681,12 @@ class BenchTest {
         onFx(() -> {});
 
         assertThat(fromFx(() -> session.controller().state().status())).isInstanceOf(RollStatus.Lost.class);
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
         assertThat(tray.shows()).isEqualTo(1);
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(benchExits).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
     }
 
     @Test
-    void abortsSilentlyOnRuntimeFailureDuringQuietWindowBetweenRollsAndBeforeGpuBench() throws Exception {
-        // Case 1: failure during quiet window between Roll 1 and Roll 2.
+    void abortsSilentlyOnRuntimeFailureDuringQuietWindowBetweenRolls() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         FailureGuard guard = new FailureGuard(null);
         List<Integer> failureQuits = new ArrayList<>();
@@ -676,59 +701,43 @@ class BenchTest {
         List<Integer> benchExits = new ArrayList<>();
 
         onFx(() -> Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, benchExits::add));
-        onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
-        onFx(() -> {});
-        onFx(() -> {
-            timers.advanceMillis(100);
-            tray.presentFrame();
-        });
-        playToRest(clock);
+        completeRolls(clock, tray, timers, 100);
 
         guard.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GL context lost between Rolls"));
         assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
         onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
 
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
         assertThat(tray.shows()).isEqualTo(1);
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(benchExits).isEmpty();
-
-        // Case 2: failure during quiet window after final Roll before gpuBench().
-        tearDown();
-        PlaybackClock clock2 = new PlaybackClock();
-        FailureGuard guard2 = new FailureGuard(null);
-        List<Integer> failureQuits2 = new ArrayList<>();
-        HeldPhysics physics2 = new HeldPhysics(new ScriptedSimulator());
-        physics2.setHolding(false);
-        FakeBenchTray tray2 = openSession(clock2, physics2,
-                opener -> opener.onFailure(guard2, () -> failureQuits2.add(AndysDice.RUNTIME_FAILED), true));
-
-        ByteArrayOutputStream bytes2 = new ByteArrayOutputStream();
-        PrintStream out2 = new PrintStream(bytes2, true, StandardCharsets.UTF_8);
-        FakeTimers timers2 = new FakeTimers();
-        List<Integer> benchExits2 = new ArrayList<>();
-
-        onFx(() -> Bench.run(session, tray2, Duration.ofMillis(1000), out2, 2, timers2, benchExits2::add));
-        completeTwoRolls(clock2, tray2, timers2, 200, 90);
-
-        guard2.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GL context lost before GPU bench"));
-        assertThat(await(() -> !failureQuits2.isEmpty(), Duration.ofSeconds(10))).isTrue();
-        onFx(() -> timers2.fireOnlyActive(Duration.ofMillis(300)));
-
-        assertThat(timers2.activeTasks()).isEmpty();
-        assertThat(tray2.frameCallback()).isNull();
-        assertThat(tray2.gpuBenchCalls()).isZero();
-        assertThat(bytes2.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits2).containsExactly(AndysDice.RUNTIME_FAILED);
-        assertThat(benchExits2).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
     }
 
     @Test
-    void abortsSilentlyOnDirectControllerAbandonBeforeFirstRollAndBetweenRolls() throws Exception {
-        // Case 1: direct controller.abandon() before Roll 1 (no FailurePanel, ui.failed() is still false).
+    void abortsSilentlyOnRuntimeFailureDuringQuietWindowBeforeGpuBench() throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        FailureGuard guard = new FailureGuard(null);
+        List<Integer> failureQuits = new ArrayList<>();
+        HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
+        physics.setHolding(false);
+        FakeBenchTray tray = openSession(clock, physics,
+                opener -> opener.onFailure(guard, () -> failureQuits.add(AndysDice.RUNTIME_FAILED), true));
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        FakeTimers timers = new FakeTimers();
+        List<Integer> benchExits = new ArrayList<>();
+
+        onFx(() -> Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, benchExits::add));
+        completeRolls(clock, tray, timers, 200, 90);
+
+        guard.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GL context lost before GPU bench"));
+        assertThat(await(() -> !failureQuits.isEmpty(), Duration.ofSeconds(10))).isTrue();
+        onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
+
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 0);
+    }
+
+    @Test
+    void abortsSilentlyOnDirectControllerAbandonBeforeFirstRoll() throws Exception {
         PlaybackClock clock = new PlaybackClock();
         HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
         physics.setHolding(false);
@@ -745,51 +754,41 @@ class BenchTest {
         });
         onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
 
-        assertThat(timers.activeTasks()).isEmpty();
-        assertThat(tray.frameCallback()).isNull();
         assertThat(tray.shows()).isZero();
-        assertThat(tray.gpuBenchCalls()).isZero();
-        assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(benchExits).isEmpty();
-
-        // Case 2: direct controller.abandon() between Roll 1 and Roll 2.
-        tearDown();
-        PlaybackClock clock2 = new PlaybackClock();
-        HeldPhysics physics2 = new HeldPhysics(new ScriptedSimulator());
-        physics2.setHolding(false);
-        FakeBenchTray tray2 = openSession(clock2, physics2, opener -> {});
-
-        ByteArrayOutputStream bytes2 = new ByteArrayOutputStream();
-        PrintStream out2 = new PrintStream(bytes2, true, StandardCharsets.UTF_8);
-        FakeTimers timers2 = new FakeTimers();
-        List<Integer> benchExits2 = new ArrayList<>();
-
-        onFx(() -> Bench.run(session, tray2, Duration.ofMillis(1000), out2, 2, timers2, benchExits2::add));
-        onFx(() -> timers2.fireOnlyActive(Duration.ofMillis(300)));
-        onFx(() -> {});
-        onFx(() -> {
-            timers2.advanceMillis(100);
-            tray2.presentFrame();
-        });
-        playToRest(clock2);
-
-        onFx(() -> {
-            session.controller().abandon();
-            timers2.fireOnlyActive(Duration.ofMillis(300));
-        });
-
-        assertThat(timers2.activeTasks()).isEmpty();
-        assertThat(tray2.frameCallback()).isNull();
-        assertThat(tray2.shows()).isEqualTo(1);
-        assertThat(tray2.gpuBenchCalls()).isZero();
-        assertThat(bytes2.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(benchExits2).isEmpty();
+        assertAbortedSilently(timers, tray, bytes, benchExits, 0);
     }
 
     @Test
-    void abortsSilentlyOnRuntimeFailureDuringGpuBenchWhetherGpuBenchThrowsOrReturns() throws Exception {
+    void abortsSilentlyOnDirectControllerAbandonBetweenRolls() throws Exception {
+        PlaybackClock clock = new PlaybackClock();
+        HeldPhysics physics = new HeldPhysics(new ScriptedSimulator());
+        physics.setHolding(false);
+        FakeBenchTray tray = openSession(clock, physics, opener -> {});
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        FakeTimers timers = new FakeTimers();
+        List<Integer> benchExits = new ArrayList<>();
+
+        onFx(() -> Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, benchExits::add));
+        completeRolls(clock, tray, timers, 100);
+
+        onFx(() -> {
+            session.controller().abandon();
+            timers.fireOnlyActive(Duration.ofMillis(300));
+        });
+
+        assertThat(tray.shows()).isEqualTo(1);
+        assertAbortedSilently(timers, tray, bytes, benchExits, 0);
+    }
+
+    @Test
+    void abortsSilentlyOnRuntimeFailureDuringGpuBenchWhenGpuBenchThrows() throws Exception {
         assertRuntimeFailureDuringGpuBenchStaysSilent(true);
-        tearDown();
+    }
+
+    @Test
+    void abortsSilentlyOnRuntimeFailureDuringGpuBenchWhenGpuBenchReturns() throws Exception {
         assertRuntimeFailureDuringGpuBenchStaysSilent(false);
     }
 
@@ -831,7 +830,7 @@ class BenchTest {
         List<Integer> benchExits = new ArrayList<>();
 
         onFx(() -> Bench.run(session, tray, Duration.ofMillis(1000), out, 2, timers, benchExits::add));
-        completeTwoRolls(clock, tray, timers, 200, 90);
+        completeRolls(clock, tray, timers, 200, 90);
         onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
 
         assertThat(enteredGpu.await(10, TimeUnit.SECONDS)).isTrue();
@@ -845,16 +844,27 @@ class BenchTest {
         onFx(() -> {});
         onFx(() -> {});
 
+        assertAbortedSilently(timers, tray, bytes, benchExits, failureQuits, 1);
+    }
+
+    private static void assertAbortedSilently(FakeTimers timers, FakeBenchTray tray, ByteArrayOutputStream bytes,
+            List<Integer> benchExits, int expectedGpuBenchCalls) {
         assertThat(timers.activeTasks()).isEmpty();
         assertThat(tray.frameCallback()).isNull();
+        assertThat(tray.gpuBenchCalls()).isEqualTo(expectedGpuBenchCalls);
         assertThat(bytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
         assertThat(benchExits).isEmpty();
     }
 
-    private void completeTwoRolls(PlaybackClock clock, FakeBenchTray tray, FakeTimers timers, long firstMs,
-            long secondMs) throws Exception {
-        for (long millis : new long[] {firstMs, secondMs}) {
+    private static void assertAbortedSilently(FakeTimers timers, FakeBenchTray tray, ByteArrayOutputStream bytes,
+            List<Integer> benchExits, List<Integer> failureQuits, int expectedGpuBenchCalls) {
+        assertAbortedSilently(timers, tray, bytes, benchExits, expectedGpuBenchCalls);
+        assertThat(failureQuits).containsExactly(AndysDice.RUNTIME_FAILED);
+    }
+
+    private void completeRolls(PlaybackClock clock, FakeBenchTray tray, FakeTimers timers, long... millisPerRoll)
+            throws Exception {
+        for (long millis : millisPerRoll) {
             onFx(() -> timers.fireOnlyActive(Duration.ofMillis(300)));
             onFx(() -> {});
             onFx(() -> {
@@ -912,21 +922,6 @@ class BenchTest {
         assertThat(fromFx(() -> session.controller().state().settled())).isTrue();
     }
 
-    private static String expectedReport(Duration launch, String launchVerdict, long medianMs, int warmCount,
-            String firstMotionVerdict, long coldMs, long slowestMs, String everyRoll, GpuBench.Report gpu,
-            String benchVerdict) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        PrintStream ps = new PrintStream(bytes, true, StandardCharsets.UTF_8);
-        ps.println("Launch to window: " + launch.toMillis() + " ms (budget 3000 ms: " + launchVerdict
-                + "; not a bench gate)");
-        ps.println("Enter to first motion, 20d20rr<=10: median " + medianMs + " ms of " + warmCount
-                + " warm Rolls (budget 150 ms: " + firstMotionVerdict + ")");
-        ps.println("  cold " + coldMs + " ms, slowest " + slowestMs + " ms; every Roll: " + everyRoll);
-        gpu.print(ps);
-        ps.println("Bench: " + benchVerdict);
-        return bytes.toString(StandardCharsets.UTF_8);
-    }
-
     private record RunResult(List<Integer> exits, String printed, FakeBenchTray tray, FakeTimers timers) {}
 
     private FakeBenchTray openSession(PlaybackClock clock, RollController.PhysicsJobs physics,
@@ -945,7 +940,7 @@ class BenchTest {
     }
 
     /** A GPU report whose dearest scene takes {@code medium} ms at Medium. */
-    private static GpuBench.Report gpuReport(double medium) {
+    static GpuBench.Report gpuReport(double medium) {
         GpuBench.Scene scene = GpuBench.scenes().getFirst();
         Map<QualityPreset, GpuBench.GpuTime> byPreset = new EnumMap<>(QualityPreset.class);
         byPreset.put(QualityPreset.LOW, new GpuBench.GpuTime(scene, QualityPreset.LOW, medium / 2, 240));
@@ -1083,14 +1078,20 @@ class BenchTest {
     private static final class FakeTimers implements Bench.Timers {
 
         private long nanos = 1_000_000_000L;
+        private int nanoTimeCalls;
         private final List<ScheduledTask> tasks = new ArrayList<>();
 
         void advanceMillis(long millis) {
             nanos += Duration.ofMillis(millis).toNanos();
         }
 
+        int nanoTimeCalls() {
+            return nanoTimeCalls;
+        }
+
         @Override
         public long nanoTime() {
+            nanoTimeCalls++;
             return nanos;
         }
 

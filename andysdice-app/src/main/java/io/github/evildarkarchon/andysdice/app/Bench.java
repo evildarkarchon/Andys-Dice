@@ -118,6 +118,28 @@ final class Bench {
      * runs deterministically without sleeps (ADR-0011).
      */
     interface Timers {
+        /** Production timers backed by {@link System#nanoTime()} and {@link Platform#runLater(Runnable)}. */
+        Timers LIVE = new Timers() {
+            @Override
+            public long nanoTime() {
+                return System.nanoTime();
+            }
+
+            @Override
+            public Runnable schedule(Duration delay, Runnable onFx) {
+                Objects.requireNonNull(delay, "delay");
+                Objects.requireNonNull(onFx, "onFx");
+                AtomicBoolean cancelled = new AtomicBoolean();
+                long nanos = Math.max(0L, delay.toNanos());
+                CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS, Platform::runLater).execute(() -> {
+                    if (!cancelled.get()) {
+                        onFx.run();
+                    }
+                });
+                return () -> cancelled.set(true);
+            }
+        };
+
         /**
          * Returns the current monotonic clock reading in nanoseconds.
          *
@@ -134,27 +156,6 @@ final class Bench {
          */
         Runnable schedule(Duration delay, Runnable onFx);
     }
-
-    private static final Timers LIVE_TIMERS = new Timers() {
-        @Override
-        public long nanoTime() {
-            return System.nanoTime();
-        }
-
-        @Override
-        public Runnable schedule(Duration delay, Runnable onFx) {
-            Objects.requireNonNull(delay, "delay");
-            Objects.requireNonNull(onFx, "onFx");
-            AtomicBoolean cancelled = new AtomicBoolean();
-            long nanos = Math.max(0L, delay.toNanos());
-            CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS, Platform::runLater).execute(() -> {
-                if (!cancelled.get()) {
-                    onFx.run();
-                }
-            });
-            return () -> cancelled.set(true);
-        }
-    };
 
     /** The Enter-to-first-motion times of the bench's Rolls, in the order rolled; the first is the cold Roll's. */
     private record FirstMotions(List<Duration> rolls) {
@@ -414,6 +415,10 @@ final class Bench {
             if (phase != Phase.TIMING_ROLL || !playingSeen) {
                 return;
             }
+            if (isRuntimeFailure(latest)) {
+                abortOnRuntimeFailure("session failed before frame reached the screen");
+                return;
+            }
             Duration firstMotion = Duration.ofNanos(timers.nanoTime() - enteredNanos);
             cancelActiveTimer();
             target.onFramePresented(null);
@@ -526,7 +531,7 @@ final class Bench {
      * @param exit called once, on the JavaFX Application Thread, with the exit status
      */
     static void run(RollSession session, Target target, Duration launchToWindow, IntConsumer exit) {
-        run(session, target, launchToWindow, System.out, ROLLS, LIVE_TIMERS, exit);
+        run(session, target, launchToWindow, System.out, ROLLS, Timers.LIVE, exit);
     }
 
     /**

@@ -6,19 +6,15 @@ import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.physics.PhysicsWorker;
 import io.github.evildarkarchon.andysdice.render.GlDriver;
 import io.github.evildarkarchon.andysdice.render.GpuBench;
-import io.github.evildarkarchon.andysdice.render.QualityPreset;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.SplittableRandom;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -196,7 +192,7 @@ class BenchGlTest {
             gpuBenchCalls.incrementAndGet();
             gpuBenchOnFx.set(Platform.isFxApplicationThread());
             gpuBenchThread.set(Thread.currentThread().getName());
-            return fastGpuReport();
+            return BenchTest.gpuReport(0.40);
         }
 
         Runnable frameCallback() {
@@ -221,15 +217,6 @@ class BenchGlTest {
 
         Runnable frameCallbackAtGpuBench() {
             return frameCallbackAtGpuBench.get();
-        }
-
-        private static GpuBench.Report fastGpuReport() {
-            GpuBench.Scene scene = GpuBench.scenes().getFirst();
-            Map<QualityPreset, GpuBench.GpuTime> byPreset = new EnumMap<>(QualityPreset.class);
-            byPreset.put(QualityPreset.LOW, new GpuBench.GpuTime(scene, QualityPreset.LOW, 0.20, 240));
-            byPreset.put(QualityPreset.MEDIUM, new GpuBench.GpuTime(scene, QualityPreset.MEDIUM, 0.40, 240));
-            byPreset.put(QualityPreset.HIGH, new GpuBench.GpuTime(scene, QualityPreset.HIGH, 0.80, 240));
-            return new GpuBench.Report(List.of(byPreset.get(QualityPreset.MEDIUM)), byPreset);
         }
     }
 
@@ -269,16 +256,7 @@ class BenchGlTest {
 
         @Override
         public Runnable schedule(Duration delay, Runnable onFx) {
-            Objects.requireNonNull(delay, "delay");
-            Objects.requireNonNull(onFx, "onFx");
-            AtomicBoolean cancelled = new AtomicBoolean();
-            long nanos = Math.max(0L, delay.toNanos());
-            CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS, Platform::runLater).execute(() -> {
-                if (!cancelled.get()) {
-                    onFx.run();
-                }
-            });
-            return () -> cancelled.set(true);
+            return Bench.Timers.LIVE.schedule(delay, onFx);
         }
 
         synchronized List<Long> realDeltas() {
