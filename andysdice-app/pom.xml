@@ -61,7 +61,7 @@
     <build>
         <plugins>
             <!-- Only one render thread may ever start in a JVM (ADR-0002), and three test classes start the GL
-                 renderer: WalkingSkeletonTest in the usual test run, and FirstMotionTest (#61) and GlTrayTest (#84)
+                 renderer: WalkingSkeletonTest in the usual test run, and BenchGlTest (#116) and GlTrayTest (#84)
                  each in a run of their own, so in a JVM of their own. Everything else comes from the parent's
                  pluginManagement. -->
             <plugin>
@@ -72,13 +72,13 @@
                         <id>default-test</id>
                         <configuration>
                             <excludes>
-                                <exclude>**/FirstMotionTest.java</exclude>
+                                <exclude>**/BenchGlTest.java</exclude>
                                 <exclude>**/GlTrayTest.java</exclude>
                             </excludes>
                         </configuration>
                     </execution>
                     <execution>
-                        <id>first-motion</id>
+                        <id>bench-gl</id>
                         <phase>test</phase>
                         <goals>
                             <goal>test</goal>
@@ -87,7 +87,7 @@
                              usual run and never sends its classes into this JVM too. Nothing to run (the no-gl
                              profile leaves gl tests out) is not a failure. -->
                         <configuration>
-                            <test>FirstMotionTest</test>
+                            <test>BenchGlTest</test>
                             <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
                         </configuration>
                     </execution>

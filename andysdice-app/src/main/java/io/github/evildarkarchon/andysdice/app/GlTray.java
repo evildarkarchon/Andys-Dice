@@ -28,13 +28,13 @@ import javafx.scene.Node;
  *
  * <p>It owns everything that touches GL: starting and closing the {@link DiceRenderer} and watching for its death,
  * the latest {@link RenderFrame}, the frame view, the camera with its gestures and aspect fitting, the slow-GPU
- * watch (ADR-0014), and where sound is panned from. To the bench and the first-motion timer it offers narrow hooks
- * instead of those internals: {@link #onFramePresented}, {@link #driver()} and {@link #gpuBench()}.
+ * watch (ADR-0014), and where sound is panned from. To the bench it implements the narrow {@link Bench.Target} seam
+ * instead of exposing those internals: {@link #onFramePresented}, {@link #driver()} and {@link #gpuBench()}.
  *
  * <p>Thread contract: started, driven and closed on the JavaFX Application Thread, like the controller that drives
  * it; {@link #gpuBench()} is the exception.
  */
-final class GlTray implements TraySurface, AutoCloseable {
+final class GlTray implements TraySurface, Bench.Target, AutoCloseable {
 
     /**
      * Reduced motion follows the system (spec §3.2), read as each pose is worked out, so a change applies at once.
@@ -204,7 +204,8 @@ final class GlTray implements TraySurface, AutoCloseable {
      * @param callback run on the JavaFX thread right after each frame is shown; it must not block. {@code null}
      *     clears it. It replaces any earlier callback.
      */
-    void onFramePresented(Runnable callback) {
+    @Override
+    public void onFramePresented(Runnable callback) {
         view.setOnFramePresented(callback);
     }
 
@@ -213,7 +214,8 @@ final class GlTray implements TraySurface, AutoCloseable {
      *
      * @return the context's renderer, vendor and version
      */
-    GlDriver driver() {
+    @Override
+    public GlDriver driver() {
         return renderer.driver();
     }
 
@@ -224,7 +226,8 @@ final class GlTray implements TraySurface, AutoCloseable {
      *
      * @return the bench's report
      */
-    GpuBench.Report gpuBench() {
+    @Override
+    public GpuBench.Report gpuBench() {
         return GpuBench.run(renderer);
     }
 
