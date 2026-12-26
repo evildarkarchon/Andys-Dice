@@ -2,6 +2,7 @@ package io.github.evildarkarchon.andysdice.app;
 
 import static io.github.evildarkarchon.andysdice.app.RollExpressions.valid;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.evildarkarchon.andysdice.render.GlContextLostException;
 import io.github.evildarkarchon.andysdice.render.GlDriver;
@@ -10,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.RejectedExecutionException;
@@ -425,6 +427,73 @@ class FailurePanelTest extends HeadlessUiTest {
         assertThat(fromFx(() -> saved().dialog().isPresent())).isFalse();
         assertThat(fromFx(() -> ui().tabs().getSelectionModel().getSelectedItem())).isSameAs(ui().historyTab());
         assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+    }
+
+    @Test
+    void escDoesNothingBehindThePanelEvenWithAnInlineEditOpen() throws Exception {
+        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
+        restartApp();
+        onFx(() -> ui().tabs().getSelectionModel().select(ui().savedTab()));
+        pulse(stage.getScene());
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+            robot().keyType(KeyCode.F2);
+        });
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+
+        dieOn("andysdice-render", new IllegalStateException("the GPU went away"));
+        assertThat(await(this::panelShown, WAIT)).isTrue();
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+
+        onFx(() -> robot().keyType(KeyCode.ESCAPE));
+
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+    }
+
+    @Test
+    void rollEntryActionsAreNoOpsOnceTheSessionHasFailed() throws Exception {
+        onFx(() -> {
+            ui().expressionBox().setText("2d6");
+            ui().expressionBox().positionCaret(0);
+        });
+
+        dieOn("andysdice-render", new IllegalStateException("the GPU went away"));
+        assertThat(await(this::panelShown, WAIT)).isTrue();
+        assertThat(fromFx(() -> ui().failed())).isTrue();
+        assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+
+        onFx(() -> {
+            entry().enter("1d7");
+            entry().enter("1d8");
+            entry().copyToBox("3d6");
+            entry().submit(valid("4d6"));
+            entry().submit(valid("5d6"), Optional.of("Fireball"));
+            entry().focusAndSelectAll();
+        });
+        advance(30);
+
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(HeadlessUiTest::showingPopups)).isEmpty();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("2d6");
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEmpty();
+        assertThat(tray.shows()).isZero();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+        assertThat(queuedRoll()).isEmpty();
+        assertThat(fromFx(() -> history().list().getItems())).isEmpty();
+        assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isFalse();
+
+        // Non-null validation still runs eagerly before the ui.failed() short-circuit.
+        assertThatThrownBy(() -> onFx(() -> entry().enter(null))).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> onFx(() -> entry().copyToBox(null))).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> onFx(() -> entry().submit(null))).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> onFx(() -> entry().submit(null, Optional.empty())))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> onFx(() -> entry().submit(valid("1d6"), null)))
+                .isInstanceOf(NullPointerException.class);
     }
 
     private void submitTwoRollsInBox() throws Exception {

@@ -13,10 +13,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
-import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyCodeCombination;
-import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -27,9 +24,9 @@ import javafx.scene.layout.VBox;
  * The Saved tab (spec §3.2 "Saved tab", §3.6 "Saved Rolls"): the Player's Saved Rolls in their own order, kept in
  * {@code saved-rolls.txt}.
  * <ul>
- *   <li>+ New Saved Roll, or Ctrl+S anywhere in the window, opens the {@link SavedRollDialog} pre-filled with the
- *       box's expression; History's Save as a Saved Roll… opens it pre-filled with that Roll's. New ones go at the
- *       end, at most {@value SavedRolls#CAP}.</li>
+ *   <li>+ New Saved Roll, or {@link KeyboardMap#NEW_SHORTCUT Ctrl+S} anywhere in the window, opens the
+ *       {@link SavedRollDialog} pre-filled with the box's expression; History's Save as a Saved Roll… opens it
+ *       pre-filled with that Roll's. New ones go at the end, at most {@value SavedRolls#CAP}.</li>
  *   <li>A click copies a Saved Roll into the box, and a double-click rolls it (queuing while Dice move), recording
  *       the Roll with its name. One whose expression no longer parses is marked, won't roll, and stays editable.</li>
  *   <li>The up/down buttons or Alt+↑/↓ reorder; the edit button or F2 edits the name and expression inline, under
@@ -47,14 +44,11 @@ final class SavedTab {
     /** What the list reads with no Saved Rolls in it. */
     static final String EMPTY_TEXT = "No Saved Rolls yet. Use + New Saved Roll, or right-click a History entry.";
 
-    /** The shortcut that opens + New Saved Roll (spec §3.2 "Keyboard"). */
-    static final KeyCombination NEW_SHORTCUT = new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN);
-
     private static final String URI = "data:text/css;base64,"
             + Base64.getEncoder().encodeToString(css().getBytes(StandardCharsets.UTF_8));
 
     private final RollUi ui;
-    private final RollController controller;
+    private final RollEntry entry;
     private final Persistence persistence;
     private final ListView<SavedRoll> list = new ListView<>();
     private final Label emptyText = new Label(EMPTY_TEXT);
@@ -65,15 +59,14 @@ final class SavedTab {
     private SavedRollDialog dialog;
     private Dialog<ButtonType> confirmation;
 
-    private SavedTab(RollUi ui, RollController controller, RollEntry entry, Persistence persistence) {
+    private SavedTab(RollUi ui, RollEntry entry, Persistence persistence) {
         this.ui = Objects.requireNonNull(ui, "ui");
-        this.controller = Objects.requireNonNull(controller, "controller");
-        Objects.requireNonNull(entry, "entry");
+        this.entry = Objects.requireNonNull(entry, "entry");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
 
         newButton.getStyleClass().add("saved-new");
         newButton.setAccessibleText("New Saved Roll");
-        newButton.setOnAction(event -> askNew(ui.expressionBox().getText()));
+        newButton.setOnAction(event -> askNew(entry.text()));
 
         list.getStyleClass().add("saved-list");
         list.setAccessibleText("Saved Rolls");
@@ -97,24 +90,6 @@ final class SavedTab {
         // A filter, ahead of the list's own key handling (which would take Space for selection and Alt+↑/↓ for
         // moving it).
         list.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
-        // Esc's second step (spec §3.2 "Keyboard"): an edit left open while focus went elsewhere is cancelled before
-        // the Queued Roll is. Esc typed in the edit's own fields never gets that far: the editor takes it.
-        entry.setInlineEdit(() -> {
-            if (editing < 0) {
-                return false;
-            }
-            cancelEdit();
-            return true;
-        });
-        // A filter on the whole window's content, so Ctrl+S works from the box (whose own handling comes first
-        // otherwise) and from any tab.
-        // Not once the session has failed: this root still hears keys behind the failure panel (#62).
-        ui.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (NEW_SHORTCUT.match(event) && !ui.failed()) {
-                askNew(ui.expressionBox().getText());
-                event.consume();
-            }
-        });
     }
 
     /**
@@ -122,23 +97,23 @@ final class SavedTab {
      * History's menu Save as a Saved Roll….
      *
      * @param ui the Roll UI whose Saved tab receives the list
-     * @param controller the roll controller used to roll Saved Rolls
-     * @param entry box entry, whose Esc chain cancels an open inline edit
+     * @param entry Roll Expression box owner, used to read the box, dismiss its {@link ErrorPopup}, and copy or roll
+     *     Saved Rolls
      * @param persistence where {@code saved-rolls.txt} is kept
      * @param history the History tab, whose menu gains Save as a Saved Roll…
      * @return the tab's content and actions
      */
-    static SavedTab install(RollUi ui, RollController controller, RollEntry entry, Persistence persistence,
-            HistoryTab history) {
+    static SavedTab install(RollUi ui, RollEntry entry, Persistence persistence, HistoryTab history) {
         Objects.requireNonNull(history, "history");
-        SavedTab tab = new SavedTab(ui, controller, entry, persistence);
+        SavedTab tab = new SavedTab(ui, entry, persistence);
         tab.show(persistence.load(SavedRolls.FILE));
         history.setOnSaveAsSavedRoll(roll -> tab.askNew(roll.expression()));
         return tab;
     }
 
     /**
-     * Opens the + New Saved Roll dialog with its expression pre-filled. While one is open, another isn't opened.
+     * Dismisses any open {@link ErrorPopup} and opens the + New Saved Roll dialog with its expression pre-filled.
+     * While one is open, another isn't opened.
      *
      * @param expression what the expression field starts with
      */
@@ -146,6 +121,7 @@ final class SavedTab {
         if (dialog().isPresent()) {
             return;
         }
+        entry.dismissError();
         dialog = SavedRollDialog.open(ui.getScene().getWindow(), expression,
                 (name, typed) -> rolls.refusal(name, typed, SavedRolls.NEW),
                 roll -> {
@@ -161,9 +137,7 @@ final class SavedTab {
      * @param index the Saved Roll's index
      */
     void copy(int index) {
-        TextField box = ui.expressionBox();
-        box.setText(rolls.rolls().get(index).expression());
-        box.positionCaret(box.getLength());
+        entry.copyToBox(rolls.rolls().get(index).expression());
     }
 
     /**
@@ -174,15 +148,13 @@ final class SavedTab {
      */
     void roll(int index) {
         SavedRoll roll = rolls.rolls().get(index);
-        copy(index);
         Optional<RollExpression> expression = roll.parsed();
         if (expression.isEmpty()) {
+            entry.copyToBox(roll.expression());
             return;
         }
         // Recorded with the Saved Roll's name (#56): the result strip shows it and the Roll History keeps it.
-        controller.roll(expression.get(), Optional.of(roll.name()));
-        ui.focusBox();
-        ui.expressionBox().selectAll();
+        entry.submit(expression.get(), Optional.of(roll.name()));
     }
 
     /**
@@ -238,15 +210,25 @@ final class SavedTab {
         return Optional.empty();
     }
 
-    /** Cancels an inline edit, leaving the Saved Roll as it was, and puts the focus back on the list. */
-    void cancelEdit() {
+    /**
+     * Cancels an inline edit if one is open, leaving the Saved Roll as it was and keeping it selected. Focus returns to
+     * the list only when focus was inside the list (for instance in the inline editor's fields or buttons); if focus
+     * had moved elsewhere in the window, focus stays where it is.
+     *
+     * @return {@code true} if an inline edit was open and cancelled, {@code false} otherwise
+     */
+    boolean cancelEdit() {
         if (editing < 0) {
-            return;
+            return false;
         }
         int index = editing;
+        boolean focusInList = ui.focusWithin(list);
         endEdit();
         list.getSelectionModel().select(index);
-        list.requestFocus();
+        if (focusInList) {
+            list.requestFocus();
+        }
+        return true;
     }
 
     /**

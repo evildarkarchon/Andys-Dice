@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import javafx.geometry.Bounds;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -165,11 +166,7 @@ class SavedTabTest extends HeadlessUiTest {
         roll("1d6+2");
         playToRest();
         HistoryCell cell = historyCells().getFirst();
-        onFx(() -> {
-            Bounds screen = cell.localToScreen(cell.getBoundsInLocal());
-            cell.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
-                    screen.getMinX() + 10, screen.getMinY() + 10, false, null));
-        });
+        rightClick(cell);
         assertThat(fromFx(() -> history().menu().getItems())).extracting(MenuItem::getText)
                 .containsExactly("Roll again", "Copy into the box", "Save as a Saved Roll…");
         onFx(() -> ui().expressionBox().setText("something else"));
@@ -183,6 +180,47 @@ class SavedTabTest extends HeadlessUiTest {
             dialog.saveButton().fire();
         });
         assertThat(fromFx(() -> List.copyOf(saved().saved().rolls()))).containsExactly(new SavedRoll("Dagger", "1d6+2"));
+    }
+
+    @Test
+    void openingNewSavedRollFromTheButtonCtrlSOrHistoryClearsAnOpenErrorPopup() throws Exception {
+        faces.then(4);
+        roll("1d6+2");
+        playToRest();
+
+        // + New Saved Roll button clears ErrorPopup and pre-fills the box's text.
+        showErrorPopup("1d7");
+        onFx(() -> saved().newButton().fire());
+        SavedRollDialog fromButton = fromFx(() -> saved().dialog().orElseThrow());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> fromButton.expressionField().getText())).isEqualTo("1d7");
+        onFx(() -> fromButton.cancelButton().fire());
+
+        // Ctrl+S clears ErrorPopup and pre-fills the box's text.
+        showErrorPopup("1d7");
+        onFx(() -> {
+            robot().keyPress(KeyCode.CONTROL);
+            robot().keyType(KeyCode.S);
+            robot().keyRelease(KeyCode.CONTROL);
+        });
+        SavedRollDialog fromShortcut = fromFx(() -> saved().dialog().orElseThrow());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> fromShortcut.expressionField().getText())).isEqualTo("1d7");
+        onFx(() -> fromShortcut.cancelButton().fire());
+
+        // History's "Save as a Saved Roll…" clears ErrorPopup and pre-fills the History Roll's expression.
+        HistoryCell cell = historyCells().getFirst();
+        showErrorPopup("1d7");
+        rightClick(cell);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> history().menu().getItems().get(2).fire());
+        SavedRollDialog fromHistory = fromFx(() -> saved().dialog().orElseThrow());
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> fromHistory.expressionField().getText())).isEqualTo("1d6+2");
+        onFx(() -> {
+            fromHistory.cancelButton().fire();
+            history().menu().hide();
+        });
     }
 
     @Test
@@ -295,6 +333,56 @@ class SavedTabTest extends HeadlessUiTest {
         onFx(() -> robot().keyType(KeyCode.ENTER));
         onFx(() -> {});
         assertThat(fromFx(() -> rollState().underWay())).isTrue();
+        playToRest();
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
+    }
+
+    @Test
+    void copyingOrRollingAValidSavedRollClearsAnOpenErrorPopup() throws Exception {
+        load("Fireball\t8d6\nDagger\t1d4+2\n");
+        cells();
+
+        showErrorPopup("1d7");
+
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+
+        onFx(() -> robot().keyType(KeyCode.SPACE));
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("8d6");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(3);
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        showErrorPopup("1d7");
+        click(cells().get(1), 1);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("1d4+2");
+
+        showErrorPopup("1d7");
+        faces.then(3);
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(1);
+        });
+        onFx(() -> robot().keyType(KeyCode.ENTER));
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("1d4+2");
+        playToRest();
+        assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
+
+        showErrorPopup("1d7");
+        faces.then(4);
+        click(cells().get(1), 2);
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().isFocused())).isTrue();
+        assertThat(fromFx(() -> ui().expressionBox().getSelectedText())).isEqualTo("1d4+2");
         playToRest();
         assertThat(fromFx(() -> history().list().getItems().getFirst().savedRollName())).contains("Dagger");
     }
@@ -542,6 +630,53 @@ class SavedTabTest extends HeadlessUiTest {
         assertThat(fromFx(() -> history().list().getItems().getFirst().total())).isEqualTo(5);
     }
 
+    @Test
+    void copyingOrRollingAnUnparseableSavedRollMatchingTheBoxClearsTheErrorPopup() throws Exception {
+        load("Old homebrew\t3d7+2\n");
+        SavedCell cell = cells().getFirst();
+
+        // Click on the unparseable Saved Roll while the exact same invalid text has the ErrorPopup up.
+        showErrorPopup("3d7+2");
+        click(cell, 1);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> ui().expressionBox().getText())).isEqualTo("3d7+2");
+        assertThat(fromFx(() -> ui().expressionBox().getCaretPosition())).isEqualTo(5);
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        // Double-click on the same unparseable Saved Roll.
+        showErrorPopup("3d7+2");
+        click(cell, 2);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+        assertThat(queuedRoll()).isEmpty();
+
+        // Space on the list keeps focus in the Saved list and clears the ErrorPopup.
+        showErrorPopup("3d7+2");
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> robot().keyType(KeyCode.SPACE));
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+
+        // Enter on the list also keeps focus in the Saved list, starts no Roll, and clears the ErrorPopup.
+        showErrorPopup("3d7+2");
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+        });
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+        onFx(() -> robot().keyType(KeyCode.ENTER));
+        onFx(() -> {});
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isFalse();
+        assertThat(fromFx(() -> saved().list().isFocused())).isTrue();
+        assertThat(fromFx(() -> rollState().underWay())).isFalse();
+        assertThat(queuedRoll()).isEmpty();
+    }
+
     // --- accessibility ---
 
     @Test
@@ -621,6 +756,21 @@ class SavedTabTest extends HeadlessUiTest {
 
     private static List<String> names(List<SavedCell> cells) throws Exception {
         return fromFx(() -> cells.stream().map(cell -> cell.name().getText()).toList());
+    }
+
+    /** Submits an invalid expression in the box so {@link ErrorPopup} is showing over its span. */
+    private void showErrorPopup(String badExpression) throws Exception {
+        roll(badExpression);
+        assertThat(fromFx(() -> entry().errorPopup().isShowing())).isTrue();
+    }
+
+    /** Asks for a node's context menu, as a right-click does. */
+    private static void rightClick(Node target) throws Exception {
+        onFx(() -> {
+            Bounds screen = target.localToScreen(target.getBoundsInLocal());
+            target.fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 10, 10,
+                    screen.getMinX() + 10, screen.getMinY() + 10, false, null));
+        });
     }
 
     /** Clicks a cell with the primary button, as the {@code count}th click of a run. */

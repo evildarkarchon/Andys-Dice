@@ -245,10 +245,9 @@ final class RollSession implements AutoCloseable {
                 ui.showStatus(controller.state().status());
                 controller.addStateListener(RollState.statusChanges(ui::showStatus));
 
-                // 6. Attach NoticeBell, create RollEntry, install KeyboardMap, create and install FastForward.
+                // 6. Attach NoticeBell, create RollEntry, create and install FastForward.
                 NoticeBell.attach(ui.bell(), notices);
                 RollEntry entry = new RollEntry(ui, controller);
-                KeyboardMap.install(ui);
                 FastForward fastForward = new FastForward(clock);
                 fastForward.install(ui);
 
@@ -268,10 +267,11 @@ final class RollSession implements AutoCloseable {
                 SoundSettings soundSettings = SoundSettings.attach(settingsPane, settings, sound);
 
                 // 11. Install HistoryTab with explicit collaborators.
-                HistoryTab history = HistoryTab.install(ui, controller, persistence, wallClock);
+                HistoryTab history = HistoryTab.install(ui, controller, entry, persistence, wallClock);
 
-                // 12. Install SavedTab with explicit collaborators.
-                SavedTab saved = SavedTab.install(ui, controller, entry, persistence, history);
+                // 12. Install SavedTab with explicit collaborators, then install KeyboardMap.
+                SavedTab saved = SavedTab.install(ui, entry, persistence, history);
+                KeyboardMap.install(ui, entry, saved);
 
                 // 13. Load LookCatalogue from dataFolder, install LookTab, and apply initial Look before window opens.
                 LookTab look = new LookTab(LookCatalogue.load(dataFolder, notices::post), settings,
