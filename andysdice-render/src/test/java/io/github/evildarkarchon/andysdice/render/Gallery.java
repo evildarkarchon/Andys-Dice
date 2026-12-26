@@ -9,6 +9,11 @@ import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import io.github.evildarkarchon.andysdice.render.numerals.NumeralAtlas;
 import io.github.evildarkarchon.andysdice.render.numerals.NumeralLayout;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
 import java.awt.image.RenderedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,6 +28,7 @@ import java.util.concurrent.TimeoutException;
 import javax.imageio.ImageIO;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
+import org.joml.Vector2dc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -34,23 +40,20 @@ import org.joml.Vector3dc;
  * built-in Dice Set (#42), a directory per Dice Set. Every built-in Tray is also shown under every Light Rig (#45,
  * ADR-0010), with the 7-die set resting in it.
  *
- * <p>It is behind a flag, never part of a normal run: {@value #FLAG} on the app's command line (once the app
- * routes it here), or in dev {@code mvn -pl andysdice-render -am process-classes -Pgallery}, which writes to
+ * <p>It lives in {@code render}'s test tree and runs only in dev via
+ * {@code mvn -pl andysdice-render -am process-test-classes -Pgallery}, which writes to
  * {@code andysdice-render/target/gallery}.
  *
  * <p>It starts the JVM's one render thread (ADR-0002) with a capture transport and closes it when done, so it
  * runs in a JVM of its own, never beside the app's window.
  */
-public final class Gallery {
-
-    /** The command-line flag that asks for the gallery instead of the app. */
-    public static final String FLAG = "--gallery";
+final class Gallery {
 
     /** Each still is a square of this many pixels. */
-    public static final int SIZE_PX = 720;
+    static final int SIZE_PX = 720;
 
     /** Each Die Kind's sheet of Numerals is a square of at most this many pixels (its atlas, scaled down). */
-    public static final int SHEET_MAX_PX = 1280;
+    static final int SHEET_MAX_PX = 1280;
 
     /** Where the dev run writes, relative to the working directory, when given no directory. */
     private static final Path DEFAULT_DIRECTORY = Path.of("target", "gallery");
@@ -68,7 +71,7 @@ public final class Gallery {
     private static final double REST_SPACING_MM = 34;
 
     /** The fixed poses each Die Kind is shown in. */
-    public enum Pose {
+    enum Pose {
         /** At rest on the table, its last face-table face up (the d4: that face down, its corner up). */
         FACE_UP,
         /** An edge turned toward the camera: the fillet between face 0 and its first neighbour. */
@@ -85,7 +88,7 @@ public final class Gallery {
      * @param args optionally, the directory to write to (default {@code target/gallery})
      * @throws IOException if a still can't be written
      */
-    public static void main(String[] args) throws IOException {
+    static void main(String[] args) throws IOException {
         Path directory = args.length > 0 && !args[0].isBlank() ? Path.of(args[0]) : DEFAULT_DIRECTORY;
         try {
             List<Path> written = write(directory);
@@ -112,7 +115,7 @@ public final class Gallery {
      * @throws GlUnavailableException if there is no OpenGL 3.3 core context
      * @throws IllegalStateException if a render thread was already started in this JVM, or a still timed out
      */
-    public static List<Path> write(Path directory) throws IOException {
+    static List<Path> write(Path directory) throws IOException {
         Files.createDirectories(directory);
         CaptureTransport capture = new CaptureTransport();
         List<Path> written = new ArrayList<>();
@@ -155,10 +158,87 @@ public final class Gallery {
         // The sheets are pure Java2D, no GL, and the same in every Dice Set.
         for (DieKind kind : DieKind.values()) {
             Path sheet = directory.resolve(kind.name().toLowerCase(Locale.ROOT) + "-numerals.png");
-            png(NumeralAtlas.rasterise(NumeralLayout.of(kind)).sheet(SHEET_MAX_PX), sheet);
+            png(sheet(NumeralAtlas.rasterise(NumeralLayout.of(kind)), SHEET_MAX_PX), sheet);
             written.add(sheet);
         }
         return List.copyOf(written);
+    }
+
+    /**
+     * A picture of the atlas for the dev gallery: every face's flat polygon in ivory on the darker blank surface,
+     * its recesses shaded by depth and its ink in near-black, scaled down to fit.
+     *
+     * @param atlas the rasterised numeral atlas
+     * @param maxPx the largest side the picture may have
+     * @return a new opaque image of {@code min(atlas.sizePx(), maxPx)} pixels square
+     */
+    private static BufferedImage sheet(NumeralAtlas atlas, int maxPx) {
+        NumeralLayout layout = atlas.layout();
+        int size = atlas.sizePx();
+        double pxPerMm = atlas.pxPerMm();
+        int out = Math.min(size, maxPx);
+        double scale = out / (double) size;
+        BufferedImage img = new BufferedImage(out, out, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(0x9c9484));
+            g.fillRect(0, 0, out, out);
+            g.setColor(new Color(0xe8e0cc));
+            for (NumeralLayout.Face face : layout.faces()) {
+                int cell = layout.cell(face.index());
+                Path2D polygon = new Path2D.Double();
+                for (Vector2dc p : face.polygon()) {
+                    double x = ((cell % layout.grid() + 0.5) * NumeralAtlas.CELL_PX + p.x() * pxPerMm) * scale;
+                    double y = ((cell / layout.grid() + 0.5) * NumeralAtlas.CELL_PX - p.y() * pxPerMm) * scale;
+                    if (polygon.getCurrentPoint() == null) {
+                        polygon.moveTo(x, y);
+                    } else {
+                        polygon.lineTo(x, y);
+                    }
+                }
+                polygon.closePath();
+                g.fill(polygon);
+            }
+        } finally {
+            g.dispose();
+        }
+        int ink = 0x1e1e1e;
+        for (int y = 0; y < out; y++) {
+            int y0 = (int) (y / scale);
+            int y1 = Math.max(y0 + 1, (int) ((y + 1) / scale));
+            for (int x = 0; x < out; x++) {
+                int x0 = (int) (x / scale);
+                int x1 = Math.max(x0 + 1, (int) ((x + 1) / scale));
+                // Box-average the source block under this pixel.
+                double p = 0;
+                double k = 0;
+                for (int sy = y0; sy < Math.min(y1, size); sy++) {
+                    for (int sx = x0; sx < Math.min(x1, size); sx++) {
+                        p += atlas.profile(sx, sy);
+                        k += atlas.ink(sx, sy);
+                    }
+                }
+                int n = (Math.min(y1, size) - y0) * (Math.min(x1, size) - x0);
+                p /= n;
+                k /= n;
+                if (p == 0) {
+                    continue;
+                }
+                int rgb = img.getRGB(x, y);
+                int r = mixChannel((rgb >> 16) & 0xff, (ink >> 16) & 0xff, p, k);
+                int gr = mixChannel((rgb >> 8) & 0xff, (ink >> 8) & 0xff, p, k);
+                int b = mixChannel(rgb & 0xff, ink & 0xff, p, k);
+                img.setRGB(x, y, (r << 16) | (gr << 8) | b);
+            }
+        }
+        return img;
+    }
+
+    /** A channel darkened by the recess's depth, then painted over by its ink. */
+    private static int mixChannel(int surface, int ink, double profile, double coverage) {
+        double shaded = surface * (1 - 0.3 * profile);
+        return (int) Math.round(shaded + (ink - shaded) * coverage);
     }
 
     /** Writes an image as a PNG. */
@@ -221,7 +301,7 @@ public final class Gallery {
     }
 
     /** The model-to-world rotation of a pose: which way the Die's z-up model frame turns. */
-    static Quaterniondc orientation(DieKind kind, Pose pose) {
+    private static Quaterniondc orientation(DieKind kind, Pose pose) {
         Solid solid = kind.solid();
         return switch (pose) {
             case FACE_UP -> {

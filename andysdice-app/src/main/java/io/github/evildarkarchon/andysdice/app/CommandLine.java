@@ -15,7 +15,7 @@ import java.util.Objects;
  *
  * <p>Nothing else legitimately reaches {@code main}: the jpackage launcher's {@code .cfg} has no {@code arguments}
  * entries, and the app has no file associations or shortcuts that add any (Explorer passes none on a double-click).
- * Render's {@code --gallery} isn't accepted: the app doesn't route it (it runs only from render's own dev build).
+ * The dev gallery has no app flag: it runs only from render's own dev build.
  */
 sealed interface CommandLine {
 

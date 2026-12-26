@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.expression.RollExpressionCaps;
+import io.github.evildarkarchon.andysdice.core.geometry.UpFace;
 import io.github.evildarkarchon.andysdice.core.simulation.OutlinePoint;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.core.tray.Trays;
@@ -67,6 +68,20 @@ class GpuBenchTest {
                 assertThat(a.position().distance(b.position()))
                         .isGreaterThan(1.6 * (a.kind().inradius() + b.kind().inradius()));
             }
+        }
+    }
+
+    @Test
+    void everyDieRestsFlatFaceUpOnItsLastFace() {
+        List<Die> dice = GpuBench.dice();
+
+        for (int i = 0; i < dice.size(); i++) {
+            Die die = dice.get(i);
+            UpFace up = UpFace.read(die.kind(), die.orientation());
+            assertThat(up.face()).as("die %d (%s) up face", i, die.kind())
+                    .isEqualTo(die.kind().faceCount() - 1);
+            assertThat(up.cocked()).as("die %d (%s) cocked", i, die.kind()).isFalse();
+            assertThat(up.tiltDegrees()).as("die %d (%s) tilt", i, die.kind()).isLessThanOrEqualTo(1e-9);
         }
     }
 

@@ -28,7 +28,7 @@ class CommandLineTest {
 
     @Test
     void theAcceptedFlagsAreExactlyTheSmokeTestAndTheBench() {
-        // The gallery's --gallery isn't among them: the app doesn't route it (it runs only from render's dev build).
+        // The dev gallery has no app flag: it runs only from render's dev build.
         assertThat(CommandLine.FLAGS).containsExactly("--smoke-test", "--bench");
     }
 
