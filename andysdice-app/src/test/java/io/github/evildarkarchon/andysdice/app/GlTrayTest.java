@@ -4,11 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
-import io.github.evildarkarchon.andysdice.core.tray.TrayFile;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.Camera;
 import io.github.evildarkarchon.andysdice.render.DiceRenderer;
 import io.github.evildarkarchon.andysdice.render.FrameView;
@@ -93,7 +92,7 @@ class GlTrayTest {
     @Test
     void startsOnTheDefaultTrayAndAcceptsQualityPresetChanges() throws Exception {
         assertThat(initialCamera)
-                .isEqualTo(Framing.of(BuiltInTrays.defaultTray().geometry()).wholeTray(DEFAULT_ASPECT).camera());
+                .isEqualTo(Framing.of(Trays.builtIn().fallback().geometry()).wholeTray(DEFAULT_ASPECT).camera());
 
         TraySurface surface = glTray;
         HeadlessUiTest.onFx(() -> {
@@ -155,10 +154,10 @@ class GlTrayTest {
         TraySurface surface = glTray;
         assertThatNullPointerException().isThrownBy(() -> HeadlessUiTest.onFx(() -> surface.showLook(null)));
 
-        Look defaultLook = new Look(DiceSetCatalogue.builtIn().fallback(), BuiltInTrays.defaultTray(),
+        Look defaultLook = new Look(DiceSets.builtIn().fallback(), Trays.builtIn().fallback(),
                 LightRig.DEFAULT);
-        Tray tallTray = TrayFile.parse("tall-tray", "format = 1\nwalls.height = 90\n");
-        Look tallLook = new Look(DiceSetCatalogue.builtIn().fallback(), tallTray, LightRig.LAMP);
+        Tray tallTray = Trays.parse("tall-tray", "format = 1\nwalls.height = 90\n");
+        Look tallLook = new Look(DiceSets.builtIn().fallback(), tallTray, LightRig.LAMP);
 
         AtomicLong presented = new AtomicLong();
         AtomicReference<StackPane> rootRef = new AtomicReference<>();
