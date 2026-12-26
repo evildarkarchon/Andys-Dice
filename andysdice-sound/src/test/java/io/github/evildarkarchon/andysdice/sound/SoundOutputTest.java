@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -338,8 +338,8 @@ class SoundOutputTest {
                 MixerTunables.DEFAULTS, observer);
         await(() -> opener.sinks.size() == 1 && opener.sinks.getFirst().closed);
 
-        Tray greenFelt = BuiltInTrays.find("01-green-felt").orElseThrow();
-        Tray walnutBoard = BuiltInTrays.find("03-walnut-board").orElseThrow();
+        Tray greenFelt = Trays.builtIn().find("01-green-felt").orElseThrow();
+        Tray walnutBoard = Trays.builtIn().find("03-walnut-board").orElseThrow();
 
         SoundThrow feltThrow = new SoundThrow(recording(1, 0.08f, List.of(floorHit(0.02f, 0, 1f))),
                 List.of(DieKind.D6), 0, greenFelt);

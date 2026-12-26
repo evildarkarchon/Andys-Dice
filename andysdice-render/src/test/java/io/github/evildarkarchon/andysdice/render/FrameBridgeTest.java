@@ -8,7 +8,7 @@ import static org.lwjgl.opengl.GL20C.glDeleteProgram;
 import static org.lwjgl.opengl.GL20C.glIsProgram;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetFile;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import java.time.Duration;
 import java.util.List;
@@ -180,7 +180,7 @@ class FrameBridgeTest {
         // Pure matte bright-red Die placed above the camera target (+y) over a pure blue backdrop:
         // upright row flipping puts the Die in the upper half and blue in the bottom half, while true RGB/BGRA
         // channel ordering keeps the backdrop pure blue (0xff0000ff) and the Die unmistakably red (red >> blue).
-        DiceSet brightRed = DiceSetFile.parse("bright-red",
+        DiceSet brightRed = DiceSets.parse("bright-red",
                 "format = 1\nbase = #ff0000\nroughness = 0.85\nink = #ff0000\n");
         RenderFrame upperRedOverBlue = RenderFrame.EMPTY
                 .withDiceSet(brightRed)

@@ -13,8 +13,8 @@ import io.github.evildarkarchon.andysdice.core.simulation.Pose;
 import io.github.evildarkarchon.andysdice.core.simulation.Release;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Named;
@@ -32,7 +32,7 @@ class TrayEscapeTest {
     private static final float D6_INRADIUS = 0.8f;
 
     static Stream<Arguments> trays() {
-        return BuiltInTrays.all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
+        return Trays.builtIn().all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
     }
 
     @ParameterizedTest(name = "{0}")

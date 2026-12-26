@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.expression.RollExpressionCaps;
 import io.github.evildarkarchon.andysdice.core.simulation.OutlinePoint;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -29,19 +29,19 @@ class GpuBenchTest {
 
     @Test
     void theMostExpensiveSceneIsLookedForAmongEveryTranslucentSetTrayRigAndShot() {
-        List<DiceSet> translucent = DiceSetCatalogue.builtIn().diceSets().stream().filter(DiceSet::translucent)
+        List<DiceSet> translucent = DiceSets.builtIn().all().stream().filter(DiceSet::translucent)
                 .toList();
         // Spec Appendix B: Smoke, Ruby, Emerald and Nebula.
         assertThat(translucent).hasSize(4);
 
         List<GpuBench.Scene> scenes = GpuBench.scenes();
 
-        assertThat(scenes).hasSize(4 * BuiltInTrays.all().size() * LightRig.values().length
+        assertThat(scenes).hasSize(4 * Trays.builtIn().all().size() * LightRig.values().length
                 * GpuBench.Shot.values().length);
         assertThat(scenes).doesNotHaveDuplicates();
         assertThat(scenes).extracting(scene -> scene.look().diceSet()).allMatch(DiceSet::translucent)
                 .containsAll(translucent);
-        assertThat(scenes).extracting(scene -> scene.look().tray()).containsAll(BuiltInTrays.all());
+        assertThat(scenes).extracting(scene -> scene.look().tray()).containsAll(Trays.builtIn().all());
         assertThat(scenes).extracting(scene -> scene.look().lightRig()).contains(LightRig.values());
         assertThat(scenes).extracting(GpuBench.Scene::shot).contains(GpuBench.Shot.values());
     }
@@ -54,7 +54,7 @@ class GpuBenchTest {
         for (Die die : dice) {
             // Resting on the floor: the centre an inradius up.
             assertThat(die.position().y()).isEqualTo(die.kind().inradius());
-            for (Tray tray : BuiltInTrays.all()) {
+            for (Tray tray : Trays.builtIn().all()) {
                 assertThat(inside(tray.geometry().outline(), die.position().x(), die.position().z(),
                         die.kind().inradius() * 2)).as(die + " inside " + tray.identity()).isTrue();
             }

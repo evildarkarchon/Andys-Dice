@@ -217,12 +217,15 @@ class DiceSetsTest {
         assertThat(builtIn.folderError()).isEmpty();
         assertThat(all).noneMatch(builtIn::isPlayerFile);
 
-        // Lookup ignores case and falls back to Onyx on missing or null identities.
+        // Lookup ignores case and falls back to Onyx on missing, blank, or null identities.
         assertThat(builtIn.choose("09-GOLD").identity()).isEqualTo("09-gold");
         assertThat(builtIn.choose("09-GOLD").name()).isEqualTo("Polished gold / black");
         assertThat(builtIn.choose(null).identity()).isEqualTo("01-onyx");
+        assertThat(builtIn.choose("").identity()).isEqualTo("01-onyx");
         assertThat(builtIn.choose("99-gone").identity()).isEqualTo("01-onyx");
-        assertThat(builtIn.choose("Polished gold / black").identity()).isEqualTo("01-onyx");
+        assertThat(builtIn.choose("Polished gold / black").identity()).as("names are not identities")
+                .isEqualTo("01-onyx");
+        assertThat(builtIn.find("99-gone")).isEmpty();
 
         // Verbatim prototype resource spot-checks.
         assertThat(builtIn.find("01-onyx").orElseThrow().base()).isEqualTo(new SrgbColour(0x12, 0x12, 0x14));
@@ -295,7 +298,7 @@ class DiceSetsTest {
     void loadAppendsPlayerFilesInExplorerOrderWithUtf8BomAndCaseInsensitiveExtensions(@TempDir Path folder)
             throws IOException {
         Files.writeString(folder.resolve("brass.diceset"), DICE_SET.formatted("Brass"), StandardCharsets.UTF_8);
-        Files.writeString(folder.resolve("Amber.diceset"), "\uFEFF" + DICE_SET.formatted("Amber"),
+        Files.writeString(folder.resolve("Amber.diceset"), "\uFEFF" + DICE_SET.formatted("Ünïcode Ø"),
                 StandardCharsets.UTF_8);
         Files.writeString(folder.resolve("cobalt.DICESET"), DICE_SET.formatted("Cobalt"), StandardCharsets.UTF_8);
         // Non-DiceSet files, stemless extension, subdirectories, and nested files are ignored.
@@ -311,7 +314,7 @@ class DiceSetsTest {
                 .hasSize(17)
                 .endsWith("14-nebula", "Amber", "brass", "cobalt");
         assertThat(catalogue.find("amber")).get().extracting(DiceSet::identity, DiceSet::name)
-                .containsExactly("Amber", "Amber");
+                .containsExactly("Amber", "Ünïcode Ø");
         assertThat(catalogue.choose("COBALT").identity()).isEqualTo("cobalt");
         assertThat(catalogue.isPlayerFile(catalogue.find("Amber").orElseThrow())).isTrue();
         assertThat(catalogue.isPlayerFile(catalogue.fallback())).isFalse();

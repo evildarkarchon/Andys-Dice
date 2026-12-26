@@ -6,7 +6,7 @@ import static org.lwjgl.opengl.GL11C.glGetError;
 import static org.lwjgl.opengl.GL20C.glDeleteProgram;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import java.util.Arrays;
 import java.util.List;
@@ -48,7 +48,7 @@ class DiceSetLookTest {
         }
 
         DiceSet diceSet() {
-            return DiceSetCatalogue.builtIn().find(identity).orElseThrow();
+            return DiceSets.builtIn().find(identity).orElseThrow();
         }
     }
 
@@ -98,7 +98,7 @@ class DiceSetLookTest {
 
     @Test
     void everyBuiltInDiceSetLooksDifferent() throws Exception {
-        List<DiceSet> sets = DiceSetCatalogue.builtIn().diceSets();
+        List<DiceSet> sets = DiceSets.builtIn().all();
         int[][] stills = new int[sets.size()][];
         for (int i = 0; i < sets.size(); i++) {
             stills[i] = draw(sets.get(i), DieKind.D12).pixels();

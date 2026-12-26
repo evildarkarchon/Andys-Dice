@@ -6,8 +6,8 @@ import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
 import io.github.evildarkarchon.andysdice.core.planner.Soak;
 import io.github.evildarkarchon.andysdice.core.planner.ThrowPlanner;
 import io.github.evildarkarchon.andysdice.core.planner.ThrowStatistics;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,7 +41,7 @@ class JoltSoakTest {
 
     /** Every built-in Tray, as its shipped {@code .tray} file gives physics its geometry and materials (#44). */
     static Stream<Arguments> trays() {
-        return BuiltInTrays.all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
+        return Trays.builtIn().all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
     }
 
     @ParameterizedTest(name = "{0}")

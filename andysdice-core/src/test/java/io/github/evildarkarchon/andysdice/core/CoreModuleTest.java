@@ -3,9 +3,17 @@ package io.github.evildarkarchon.andysdice.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.look.PlayerFileFormatException;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.tray.FloorSurface;
+import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.TrayOutline;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
+import io.github.evildarkarchon.andysdice.core.tray.WallMaterial;
+import io.github.evildarkarchon.andysdice.core.tray.WallProfile;
 import java.lang.foreign.MemorySegment;
 import java.lang.module.ModuleDescriptor;
 import java.lang.reflect.Modifier;
@@ -71,24 +79,7 @@ class CoreModuleTest {
                 .doesNotContain("io.github.evildarkarchon.andysdice.core.look.internal");
         assertThat(MODULE.getPackages()).contains("io.github.evildarkarchon.andysdice.core.look.internal");
 
-        Path classesRoot = Path.of(SrgbColour.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        Path packageDir = classesRoot.resolve("io/github/evildarkarchon/andysdice/core/look");
-        List<Class<?>> publicTypes = new ArrayList<>();
-        try (Stream<Path> entries = Files.list(packageDir)) {
-            for (Path entry : entries.toList()) {
-                String fileName = entry.getFileName().toString();
-                if (!fileName.endsWith(".class") || fileName.contains("$")) {
-                    continue;
-                }
-                String className = "io.github.evildarkarchon.andysdice.core.look."
-                        + fileName.substring(0, fileName.length() - ".class".length());
-                Class<?> type = Class.forName(className);
-                if (Modifier.isPublic(type.getModifiers())) {
-                    publicTypes.add(type);
-                }
-            }
-        }
-        assertThat(publicTypes).containsExactlyInAnyOrder(
+        assertThat(publicTypesIn("io.github.evildarkarchon.andysdice.core.look")).containsExactlyInAnyOrder(
                 SrgbColour.class,
                 Catalogue.class,
                 PlayerFileFormatException.class);
@@ -99,5 +90,46 @@ class CoreModuleTest {
         assertThat(nestedPublicTypes).containsExactlyInAnyOrder(
                 Catalogue.Skipped.class,
                 Catalogue.FolderError.class);
+    }
+
+    @Test
+    void exportsCoreDicesetAndCoreTrayWithoutLegacyClasses() throws Exception {
+        Set<String> exports = MODULE.getDescriptor().exports().stream()
+                .map(ModuleDescriptor.Exports::source)
+                .collect(Collectors.toSet());
+        assertThat(exports).contains(
+                "io.github.evildarkarchon.andysdice.core.diceset",
+                "io.github.evildarkarchon.andysdice.core.tray");
+
+        assertThat(publicTypesIn("io.github.evildarkarchon.andysdice.core.diceset")).containsExactlyInAnyOrder(
+                DiceSet.class,
+                DiceSets.class);
+        assertThat(publicTypesIn("io.github.evildarkarchon.andysdice.core.tray")).containsExactlyInAnyOrder(
+                Tray.class,
+                Trays.class,
+                TrayOutline.class,
+                WallProfile.class,
+                WallMaterial.class,
+                FloorSurface.class);
+    }
+
+    private static List<Class<?>> publicTypesIn(String packageName) throws Exception {
+        Path classesRoot = Path.of(SrgbColour.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path packageDir = classesRoot.resolve(packageName.replace('.', '/'));
+        List<Class<?>> publicTypes = new ArrayList<>();
+        try (Stream<Path> entries = Files.list(packageDir)) {
+            for (Path entry : entries.toList()) {
+                String fileName = entry.getFileName().toString();
+                if (!fileName.endsWith(".class") || fileName.contains("$")) {
+                    continue;
+                }
+                String className = packageName + "." + fileName.substring(0, fileName.length() - ".class".length());
+                Class<?> type = Class.forName(className);
+                if (Modifier.isPublic(type.getModifiers())) {
+                    publicTypes.add(type);
+                }
+            }
+        }
+        return publicTypes;
     }
 }

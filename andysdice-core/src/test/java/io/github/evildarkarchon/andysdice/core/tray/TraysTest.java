@@ -312,6 +312,14 @@ class TraysTest {
         }
         assertThat(FloorSurface.FELT.restitution()).isLessThan(FloorSurface.WOOD.restitution());
         assertThat(WallMaterial.LEATHER.restitution()).isLessThan(WallMaterial.WOOD.restitution());
+        assertThat(materialsOf("felt", "leather").walls().restitution())
+                .isLessThan(materialsOf("felt", "wood").walls().restitution());
+        assertThat(materialsOf("felt", "wood").floor()).isNotEqualTo(materialsOf("wood", "wood").floor());
+    }
+
+    private static TrayMaterials materialsOf(String floor, String walls) throws Exception {
+        return Trays.parse("m", "format = 1\nfloor.surface = " + floor + "\nwalls.material = " + walls + "\n")
+                .materials();
     }
 
     @Test
@@ -331,7 +339,8 @@ class TraysTest {
     void loadAppendsPlayerTraysInExplorerOrderWithUtf8BomAndSkipsClashesAndErrors(@TempDir Path folder)
             throws IOException {
         Files.writeString(folder.resolve("zz-oval.tray"), TRAY.formatted("Oval"), StandardCharsets.UTF_8);
-        Files.writeString(folder.resolve("A-oval.TRAY"), "\uFEFF" + TRAY.formatted("A oval"), StandardCharsets.UTF_8);
+        Files.writeString(folder.resolve("A-oval.TRAY"), "\uFEFF" + TRAY.formatted("Ünïcode Ø"),
+                StandardCharsets.UTF_8);
         Files.writeString(folder.resolve("01-green-felt.tray"), TRAY.formatted("Fake felt"), StandardCharsets.UTF_8);
         Files.writeString(folder.resolve("broken.tray"), "name = Broken\n", StandardCharsets.UTF_8);
         Files.write(folder.resolve("latin1.tray"), new byte[] {
@@ -346,6 +355,8 @@ class TraysTest {
 
         assertThat(catalogue.all()).extracting(Tray::identity)
                 .containsExactly("01-green-felt", "02-leather-hexagon", "03-walnut-board", "A-oval", "zz-oval");
+        assertThat(catalogue.find("a-oval")).get().extracting(Tray::identity, Tray::name)
+                .containsExactly("A-oval", "Ünïcode Ø");
         assertThat(catalogue.choose("a-oval").identity()).isEqualTo("A-oval");
         assertThat(catalogue.isPlayerFile(catalogue.find("A-oval").orElseThrow())).isTrue();
         assertThat(catalogue.isPlayerFile(catalogue.fallback())).isFalse();

@@ -5,8 +5,8 @@ import static org.lwjgl.opengl.GL20C.glDeleteProgram;
 
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -58,7 +58,7 @@ class TraySceneTest {
     }
 
     static Stream<Arguments> trays() {
-        return BuiltInTrays.all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
+        return Trays.builtIn().all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
     }
 
     @Test
@@ -90,7 +90,7 @@ class TraySceneTest {
 
     @Test
     void theFeltFloorIsGreenAndItsWalnutWallsAreNot() throws Exception {
-        RenderFrame frame = RenderFrame.EMPTY.withTray(BuiltInTrays.defaultTray()).withCamera(TOP_DOWN);
+        RenderFrame frame = RenderFrame.EMPTY.withTray(Trays.builtIn().fallback()).withCamera(TOP_DOWN);
         Still still = capture.take(renderer, frame).get(30, TimeUnit.SECONDS);
 
         int floor = still.argb(SIZE / 2, SIZE / 2);
@@ -101,7 +101,7 @@ class TraySceneTest {
 
     @Test
     void diceAreDrawnOnTheTray() throws Exception {
-        RenderFrame trayOnly = RenderFrame.EMPTY.withTray(BuiltInTrays.defaultTray()).withCamera(TOP_DOWN);
+        RenderFrame trayOnly = RenderFrame.EMPTY.withTray(Trays.builtIn().fallback()).withCamera(TOP_DOWN);
         Still empty = capture.take(renderer, trayOnly).get(30, TimeUnit.SECONDS);
         // A d20 resting in the middle, 11 mm up: it, not the felt, covers the centre.
         Still withDie = capture.take(renderer, trayOnly.withDice(List.of(

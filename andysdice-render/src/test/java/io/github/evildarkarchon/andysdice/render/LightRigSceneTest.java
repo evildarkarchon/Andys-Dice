@@ -5,10 +5,9 @@ import static org.lwjgl.opengl.GL11C.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11C.glGetError;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetFile;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.joml.Matrix4d;
@@ -51,7 +50,7 @@ class LightRigSceneTest {
         renderer = DiceRenderer.start(capture);
         renderer.resize(SIZE, SIZE);
         RenderFrame defaultRig = RenderFrame.EMPTY
-                .withTray(BuiltInTrays.defaultTray())
+                .withTray(Trays.builtIn().fallback())
                 .withDice(RESTING_D20)
                 .withCamera(WHOLE_TRAY);
         unset = capture.take(renderer, defaultRig).get(30, TimeUnit.SECONDS);
@@ -141,14 +140,14 @@ class LightRigSceneTest {
 
     @Test
     void metalDiceTakeOnTheLampsWarmRoomAndTheWindowsCoolOne() throws Exception {
-        DiceSet steel = DiceSetCatalogue.builtIn().find("08-steel").orElseThrow();
+        DiceSet steel = DiceSets.builtIn().find("08-steel").orElseThrow();
         assertReflectsTheRooms(steel);
     }
 
     @Test
     void glossyTranslucentDiceReflectTheRoomsToo() throws Exception {
         // A clear, colourless body: what it shows of the rig is what its surface reflects.
-        DiceSet clear = DiceSetFile.parse("clear", "format = 1\nbase = #101010\nroughness = 0.05\n"
+        DiceSet clear = DiceSets.parse("clear", "format = 1\nbase = #101010\nroughness = 0.05\n"
                 + "transmission = 0.9\ntransmission.color = #ffffff\n");
         assertThat(clear.translucent()).isTrue();
         assertReflectsTheRooms(clear);
@@ -169,10 +168,10 @@ class LightRigSceneTest {
      * d20 is drawn in Ivory instead: its shadow on the felt is the same in both, so it doesn't count.
      */
     private static double[] dieColour(DiceSet set, LightRig rig, Camera camera) throws Exception {
-        DiceSet ivory = DiceSetCatalogue.builtIn().find("02-ivory").orElseThrow();
+        DiceSet ivory = DiceSets.builtIn().find("02-ivory").orElseThrow();
         RenderFrame base = RenderFrame.EMPTY
                 .withLightRig(rig)
-                .withTray(BuiltInTrays.defaultTray())
+                .withTray(Trays.builtIn().fallback())
                 .withDice(RESTING_D20)
                 .withCamera(camera);
         Still other = capture.take(renderer, base.withDiceSet(ivory)).get(30, TimeUnit.SECONDS);
@@ -237,9 +236,9 @@ class LightRigSceneTest {
     /** Draws the default Tray under a rig, with some Dice, from a camera. */
     private static Still take(LightRig rig, List<Die> dice, Camera camera) throws Exception {
         RenderFrame frame = RenderFrame.EMPTY
-                .withDiceSet(DiceSetCatalogue.builtIn().fallback())
+                .withDiceSet(DiceSets.builtIn().fallback())
                 .withLightRig(rig)
-                .withTray(BuiltInTrays.defaultTray())
+                .withTray(Trays.builtIn().fallback())
                 .withDice(dice)
                 .withCamera(camera);
         return capture.take(renderer, frame).get(30, TimeUnit.SECONDS);

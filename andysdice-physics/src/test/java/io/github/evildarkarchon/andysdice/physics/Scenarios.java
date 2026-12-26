@@ -14,7 +14,7 @@ import io.github.evildarkarchon.andysdice.core.simulation.Release;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayMaterials;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -27,14 +27,14 @@ final class Scenarios {
      * The default Tray's shape (ADR-0010: the invariant tests on real Jolt run in the default Tray): the whole
      * 300 × 200 mm Footprint inside 30 mm walls.
      */
-    static final TrayGeometry BOX = BuiltInTrays.defaultTray().geometry();
+    static final TrayGeometry BOX = Trays.builtIn().fallback().geometry();
 
     /**
      * The default Tray's materials, green felt in walnut (Appendix C): Jolt's geometric mean of a 0.4 die against
      * felt's 0.5 and the walls' 0.5, felt's 0.15 bounce and the walls' 0.5, and felt's spin damping; die-on-die at
      * ADR-0013's 0.2.
      */
-    static final TrayMaterials FELT = BuiltInTrays.defaultTray().materials();
+    static final TrayMaterials FELT = Trays.builtIn().fallback().materials();
 
     /** The flat-rest prototype's 20-Dice cap mix (physics notes: {@code Params.DICE[5]}). */
     static final List<DieBody> CAP = List.of(DieKind.D20, DieKind.D20, DieKind.D12, DieKind.D12, DieKind.D10,

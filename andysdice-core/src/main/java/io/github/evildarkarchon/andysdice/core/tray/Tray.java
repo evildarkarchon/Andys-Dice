@@ -11,7 +11,7 @@ import java.util.Objects;
 
 /**
  * A Tray: what the Dice are Thrown into (ADR-0010). Its outline, walls and floor come from a {@code .tray} file (read
- * by {@link TrayFile}, which also holds each key's default); its size does not. Every Tray shares one Footprint,
+ * by {@link Trays}, which also holds each key's default); its size does not. Every Tray shares one Footprint,
  * {@value #FOOTPRINT_WIDTH_MM} × {@value #FOOTPRINT_DEPTH_MM} mm, with walls {@value #WALL_THICKNESS_MM} mm thick,
  * so physics is tuned once whichever Tray is chosen.
  *
