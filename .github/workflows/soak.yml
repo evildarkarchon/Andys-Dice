@@ -2,9 +2,9 @@
 #
 # Runs the soak profile: physics' slow-tagged JoltSoakTest throws 1,000 Rolls of the 20-Dice cap into each
 # built-in Tray through the real Throw planner and real Jolt, and fails if any Tray's p95 time to rest exceeds
-# 1.5 s, its mean Attempts exceed 2.5, or any Cocked Rethrow (or Failed Roll) occurs. The gates are core's
-# Soak constants, the same ones the test reads. Only core and physics are built: the soak needs no GL, so the
-# runner needs no Mesa.
+# 1.5 s, its mean Attempts exceed 2.5, or any Cocked Rethrow (or Failed Roll) occurs. The gates are physics'
+# test-scoped Soak constants, beside JoltSoakTest. Only core and physics are built: the soak needs no GL, so
+# the runner needs no Mesa.
 #
 # It runs on Windows because the shipped app does: the soak measures the ReleaseSp Windows native the zip ships
 # (ADR-0003, ADR-0004).

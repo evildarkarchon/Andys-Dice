@@ -1,35 +1,35 @@
-package io.github.evildarkarchon.andysdice.core.planner;
+package io.github.evildarkarchon.andysdice.physics;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * The soak: its workload and its gates (spec §4, ADR-0005, ADR-0013, ADR-0014). The {@code slow}-tagged soak
- * test in {@code physics} throws {@link #EXPRESSION} {@link #THROWS_PER_TRAY} times into each built-in Tray
- * through the real planner and Jolt, and fails on any of {@link #violations}. The gates are tunables, so the
- * build may change them here, and only here.
+ * The soak: its workload and its gates (spec §4, ADR-0005, ADR-0013, ADR-0014). {@link JoltSoakTest} throws
+ * {@link #EXPRESSION} {@link #THROWS_PER_TRAY} times into each built-in Tray through the real planner and Jolt,
+ * and fails on any of {@link #violations}. The gates are tunables, so the build may change them here, and only
+ * here.
  */
-public final class Soak {
+final class Soak {
 
     /** Throws per built-in Tray (spec §4: a tunable gate, ADR-0014). */
-    public static final int THROWS_PER_TRAY = 1_000;
+    static final int THROWS_PER_TRAY = 1_000;
 
     /** The most the 95th percentile of simulated time from Release to rest may be, in seconds (ADR-0014). */
-    public static final float P95_REST_SECONDS = 1.5f;
+    static final float P95_REST_SECONDS = 1.5f;
 
     /** The most the mean Attempts per Throw may be (ADR-0013). */
-    public static final double MEAN_ATTEMPTS = 2.5;
+    static final double MEAN_ATTEMPTS = 2.5;
 
     /** How many Cocked Rethrows a whole run may need (ADR-0013: none). */
-    public static final int COCKED_RETHROWS = 0;
+    static final int COCKED_RETHROWS = 0;
 
     /**
      * The Roll every soak Throw makes: the flat-rest prototype's 20-Dice cap mix ({@code Params.DICE[5]}: d20 ×3,
      * d12 ×2, d10 ×2, a percentile d10, d8 ×3, d6 ×6, d4 ×3), whose percentile d10 and one d10 are a Percentile
      * Roll here. No rerolls, so each Roll is one first Throw of exactly the Dice-per-Throw cap.
      */
-    public static final String EXPRESSION = "3d20+2d12+d10+d%+3d8+6d6+3d4";
+    static final String EXPRESSION = "3d20+2d12+d10+d%+3d8+6d6+3d4";
 
     private Soak() {
     }
@@ -40,7 +40,7 @@ public final class Soak {
      * @param stats the run's statistics
      * @return one line per missed gate; empty if the run passes
      */
-    public static List<String> violations(ThrowStatistics stats) {
+    static List<String> violations(ThrowStatistics stats) {
         List<String> missed = new ArrayList<>();
         if (stats.throwCount() < THROWS_PER_TRAY) {
             missed.add(format("ran %d Throws; the soak needs %d", stats.throwCount(), THROWS_PER_TRAY));
@@ -68,7 +68,7 @@ public final class Soak {
      * @param stats the run's statistics
      * @return the report line
      */
-    public static String report(String tray, ThrowStatistics stats) {
+    static String report(String tray, ThrowStatistics stats) {
         return format("%s: %d Throws, p95 time to rest %.3f s (gate <= %.1f s), mean Attempts %.2f (gate <= %.1f),"
                         + " Cocked Rethrows %d (gate <= %d), Failed Rolls %d; max Attempts %d, mean time to rest %.3f s",
                 tray, stats.throwCount(), stats.p95RestTime(), P95_REST_SECONDS, stats.meanAttempts(), MEAN_ATTEMPTS,

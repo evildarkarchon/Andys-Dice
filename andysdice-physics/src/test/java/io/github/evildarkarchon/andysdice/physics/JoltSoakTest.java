@@ -3,9 +3,7 @@ package io.github.evildarkarchon.andysdice.physics;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
-import io.github.evildarkarchon.andysdice.core.planner.Soak;
 import io.github.evildarkarchon.andysdice.core.planner.ThrowPlanner;
-import io.github.evildarkarchon.andysdice.core.planner.ThrowStatistics;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.io.IOException;

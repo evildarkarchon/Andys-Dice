@@ -1,5 +1,8 @@
-package io.github.evildarkarchon.andysdice.core.planner;
+package io.github.evildarkarchon.andysdice.physics;
 
+import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
+import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
+import io.github.evildarkarchon.andysdice.core.planner.ThrowKind;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -16,7 +19,7 @@ import java.util.Objects;
  *
  * <p>Not thread-safe.
  */
-public final class ThrowStatistics {
+final class ThrowStatistics {
 
     /** The percentile the soak gates the time to rest on (ADR-0014). */
     private static final double REST_PERCENTILE = 0.95;
@@ -27,7 +30,7 @@ public final class ThrowStatistics {
     private int failedRolls;
 
     /** Creates empty statistics. */
-    public ThrowStatistics() {
+    ThrowStatistics() {
     }
 
     /**
@@ -36,7 +39,7 @@ public final class ThrowStatistics {
      * @param plan the planner's answer for one Roll
      * @throws IllegalArgumentException if the plan is an invalid Roll Expression, which no soak should roll
      */
-    public void add(RollPlan plan) {
+    void add(RollPlan plan) {
         Objects.requireNonNull(plan, "plan");
         switch (plan) {
             case RollPlan.Invalid(var error) ->
@@ -60,7 +63,7 @@ public final class ThrowStatistics {
      *
      * @return first Throws and Reroll Throws of every planned Roll
      */
-    public int throwCount() {
+    int throwCount() {
         return attempts.size();
     }
 
@@ -69,7 +72,7 @@ public final class ThrowStatistics {
      *
      * @return the mean, or NaN with no Throws
      */
-    public double meanAttempts() {
+    double meanAttempts() {
         return attempts.stream().mapToInt(Integer::intValue).average().orElse(Double.NaN);
     }
 
@@ -78,7 +81,7 @@ public final class ThrowStatistics {
      *
      * @return the maximum, or 0 with no Throws
      */
-    public int maxAttempts() {
+    int maxAttempts() {
         return attempts.stream().mapToInt(Integer::intValue).max().orElse(0);
     }
 
@@ -88,7 +91,7 @@ public final class ThrowStatistics {
      *
      * @return the time in seconds, or NaN with no Throws
      */
-    public float p95RestTime() {
+    float p95RestTime() {
         if (restTimes.isEmpty()) {
             return Float.NaN;
         }
@@ -105,7 +108,7 @@ public final class ThrowStatistics {
      *
      * @return the mean in seconds, or NaN with no Throws
      */
-    public double meanRestTime() {
+    double meanRestTime() {
         return restTimes.stream().mapToDouble(Float::doubleValue).average().orElse(Double.NaN);
     }
 
@@ -114,7 +117,7 @@ public final class ThrowStatistics {
      *
      * @return the count
      */
-    public int cockedRethrows() {
+    int cockedRethrows() {
         return cockedRethrows;
     }
 
@@ -123,7 +126,7 @@ public final class ThrowStatistics {
      *
      * @return the count of Failed Rolls
      */
-    public int failedRolls() {
+    int failedRolls() {
         return failedRolls;
     }
 }
