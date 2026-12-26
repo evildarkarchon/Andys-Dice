@@ -6,7 +6,7 @@ import java.util.Objects;
 /**
  * A Dice Set: the whole look of the Dice in a Roll, as the parameters of one uber-shader (ADR-0009). A solid resin
  * is simply a Dice Set whose swirl, flakes, pearl and transmission are all zero. Read from a {@code .diceset} file
- * by {@link DiceSetFile}, which also holds each key's default and range.
+ * by {@link DiceSets}, which also holds each key's default and range.
  *
  * @param identity the file's name without {@code .diceset}, such as {@code 01-onyx}: what the settings store and
  *     the catalogue finds it by
@@ -35,7 +35,11 @@ public record DiceSet(String identity, String name, SrgbColour base, double roug
      */
     public record Swirl(SrgbColour colour, double scale, double warp, double bands, double amount, double softness) {
 
-        /** @throws NullPointerException if the colour is {@code null} */
+        /**
+         * Checks that the colour is present.
+         *
+         * @throws NullPointerException if the colour is {@code null}
+         */
         public Swirl {
             Objects.requireNonNull(colour, "colour");
         }
@@ -51,7 +55,11 @@ public record DiceSet(String identity, String name, SrgbColour base, double roug
      */
     public record Flakes(SrgbColour colour, double density, double size, double metallic) {
 
-        /** @throws NullPointerException if the colour is {@code null} */
+        /**
+         * Checks that the colour is present.
+         *
+         * @throws NullPointerException if the colour is {@code null}
+         */
         public Flakes {
             Objects.requireNonNull(colour, "colour");
         }
@@ -67,7 +75,11 @@ public record DiceSet(String identity, String name, SrgbColour base, double roug
      */
     public record Transmission(double amount, SrgbColour colour, double ior, double cloudiness) {
 
-        /** @throws NullPointerException if the colour is {@code null} */
+        /**
+         * Checks that the colour is present.
+         *
+         * @throws NullPointerException if the colour is {@code null}
+         */
         public Transmission {
             Objects.requireNonNull(colour, "colour");
         }
@@ -82,7 +94,11 @@ public record DiceSet(String identity, String name, SrgbColour base, double roug
      */
     public record Ink(SrgbColour colour, double metallic, double roughness) {
 
-        /** @throws NullPointerException if the colour is {@code null} */
+        /**
+         * Checks that the colour is present.
+         *
+         * @throws NullPointerException if the colour is {@code null}
+         */
         public Ink {
             Objects.requireNonNull(colour, "colour");
         }
@@ -107,12 +123,20 @@ public record DiceSet(String identity, String name, SrgbColour base, double roug
         Objects.requireNonNull(ink, "ink");
     }
 
-    /** @return whether the body has a swirl, which the renderer bakes into a 3D texture */
+    /**
+     * Tells whether the body has a swirl, which the renderer bakes into a 3D texture.
+     *
+     * @return whether the body has a swirl
+     */
     public boolean hasSwirl() {
         return swirl.amount() > 0;
     }
 
-    /** @return whether the body lets light through ({@code transmission > 0}) */
+    /**
+     * Tells whether the body lets light through ({@code transmission > 0}).
+     *
+     * @return whether the body is translucent
+     */
     public boolean translucent() {
         return transmission.amount() > 0;
     }

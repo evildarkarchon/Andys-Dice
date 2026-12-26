@@ -1,11 +1,11 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.geometry.Solid;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import io.github.evildarkarchon.andysdice.render.numerals.NumeralAtlas;
 import io.github.evildarkarchon.andysdice.render.numerals.NumeralLayout;
@@ -118,7 +118,7 @@ public final class Gallery {
         List<Path> written = new ArrayList<>();
         try (DiceRenderer renderer = DiceRenderer.start(capture)) {
             renderer.resize(SIZE_PX, SIZE_PX);
-            for (DiceSet set : DiceSetCatalogue.builtIn().diceSets()) {
+            for (DiceSet set : DiceSets.builtIn().all()) {
                 Path setDirectory = Files.createDirectories(directory.resolve(set.identity()));
                 for (DieKind kind : DieKind.values()) {
                     Camera camera = camera(kind);
@@ -137,11 +137,11 @@ public final class Gallery {
             }
             Path rigDirectory = Files.createDirectories(directory.resolve(LIGHT_RIG_DIRECTORY));
             List<Die> resting = restingSet();
-            for (Tray tray : BuiltInTrays.all()) {
+            for (Tray tray : Trays.builtIn().all()) {
                 Camera camera = Framing.of(tray.geometry()).wholeTray(1).camera();
                 for (LightRig rig : LightRig.values()) {
                     RenderFrame frame = RenderFrame.EMPTY
-                            .withLook(new Look(DiceSetCatalogue.builtIn().fallback(), tray, rig))
+                            .withLook(new Look(DiceSets.builtIn().fallback(), tray, rig))
                             .withDice(resting)
                             .withCamera(camera);
                     Still still = await(capture.take(renderer, frame));

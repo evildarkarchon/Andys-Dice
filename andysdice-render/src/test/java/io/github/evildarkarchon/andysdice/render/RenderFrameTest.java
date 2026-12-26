@@ -5,13 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.simulation.Orientation;
 import io.github.evildarkarchon.andysdice.core.simulation.Pose;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.ArrayList;
 import java.util.List;
 import org.joml.Quaterniond;
@@ -26,10 +26,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class RenderFrameTest {
 
-    private static final DiceSet RUBY = DiceSetCatalogue.builtIn().find("12-ruby").orElseThrow();
-    private static final DiceSet SMOKE = DiceSetCatalogue.builtIn().find("11-smoke").orElseThrow();
-    private static final Tray FELT = BuiltInTrays.find("01-green-felt").orElseThrow();
-    private static final Tray WALNUT = BuiltInTrays.find("03-walnut-board").orElseThrow();
+    private static final DiceSet RUBY = DiceSets.builtIn().find("12-ruby").orElseThrow();
+    private static final DiceSet SMOKE = DiceSets.builtIn().find("11-smoke").orElseThrow();
+    private static final Tray FELT = Trays.builtIn().find("01-green-felt").orElseThrow();
+    private static final Tray WALNUT = Trays.builtIn().find("03-walnut-board").orElseThrow();
     private static final Camera ABOVE = new Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32);
     private static final Die ONE_D20 = new Die(DieKind.D20, new Vector3d(5, 11, -3), new Quaterniond());
 
@@ -134,7 +134,7 @@ class RenderFrameTest {
 
         assertThat(empty.dice()).isEmpty();
         assertThat(empty.camera()).isEqualTo(Camera.DEFAULT);
-        assertThat(empty.diceSet()).isEqualTo(DiceSetCatalogue.builtIn().fallback());
+        assertThat(empty.diceSet()).isEqualTo(DiceSets.builtIn().fallback());
         assertThat(empty.tray()).isEmpty();
         assertThat(empty.trayOrNull()).isNull();
         assertThat(empty.lightRig()).isEqualTo(LightRig.DEFAULT);
@@ -184,7 +184,7 @@ class RenderFrameTest {
         assertThat(next.qualityPreset()).isEqualTo(QualityPreset.MEDIUM);
         assertThat(next.volumeSteps()).isEqualTo(6);
         // Prior frame was not mutated.
-        assertThat(base.diceSet()).isEqualTo(DiceSetCatalogue.builtIn().fallback());
+        assertThat(base.diceSet()).isEqualTo(DiceSets.builtIn().fallback());
         assertThat(base.tray()).isEmpty();
         assertThat(base.lightRig()).isEqualTo(LightRig.DEFAULT);
     }

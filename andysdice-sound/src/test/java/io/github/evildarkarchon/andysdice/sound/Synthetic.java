@@ -5,8 +5,8 @@ import io.github.evildarkarchon.andysdice.core.simulation.ContactBody;
 import io.github.evildarkarchon.andysdice.core.simulation.ContactEvent;
 import io.github.evildarkarchon.andysdice.core.simulation.Recording;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -23,7 +23,7 @@ final class Synthetic {
     static final Vector3 ORIGIN = Vector3.ZERO;
 
     /** The Tray every synthetic Throw is played into (felt floor, wooden walls). */
-    static final Tray GREEN_FELT = BuiltInTrays.find("01-green-felt").orElseThrow();
+    static final Tray GREEN_FELT = Trays.builtIn().find("01-green-felt").orElseThrow();
 
     private Synthetic() {
     }

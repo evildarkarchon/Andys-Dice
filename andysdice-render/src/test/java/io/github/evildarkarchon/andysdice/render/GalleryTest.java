@@ -3,10 +3,10 @@ package io.github.evildarkarchon.andysdice.render;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,7 +39,7 @@ class GalleryTest {
         List<Path> faceUp = new ArrayList<>();
         List<Path> sheets = new ArrayList<>();
         // Ticket #42: every Die Kind in every built-in Dice Set, a directory per Dice Set, in catalogue order.
-        for (DiceSet set : DiceSetCatalogue.builtIn().diceSets()) {
+        for (DiceSet set : DiceSets.builtIn().all()) {
             for (DieKind kind : DieKind.values()) {
                 String name = kind.name().toLowerCase(Locale.ROOT);
                 for (Gallery.Pose pose : Gallery.Pose.values()) {
@@ -56,7 +56,7 @@ class GalleryTest {
         }
         // Ticket #45 (ADR-0010): every built-in Tray under every Light Rig, with Dice resting in it.
         List<List<Path>> rigsByTray = new ArrayList<>();
-        for (Tray tray : BuiltInTrays.all()) {
+        for (Tray tray : Trays.builtIn().all()) {
             List<Path> rigs = new ArrayList<>();
             for (LightRig rig : LightRig.values()) {
                 Path still = directory.resolve("light-rigs")

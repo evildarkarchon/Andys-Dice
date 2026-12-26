@@ -7,9 +7,9 @@ import static org.lwjgl.opengl.GL11C.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11C.glGetError;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.joml.Quaterniond;
@@ -38,7 +38,7 @@ class QualityPresetSceneTest {
             new Die(DieKind.D6, new Vector3d(14, 8, 4), new Quaterniond().rotationXYZ(-0.3, 0.2, 0.9)));
     // The Tray too: it receives the shadow and samples it with the preset's taps.
     private static final RenderFrame BASE_TRAY = RenderFrame.EMPTY
-            .withTray(BuiltInTrays.defaultTray())
+            .withTray(Trays.builtIn().fallback())
             .withCamera(CLOSE_UP);
 
     private static CaptureTransport capture;
@@ -63,7 +63,7 @@ class QualityPresetSceneTest {
         "LOW, 14-nebula", "MEDIUM, 14-nebula", "HIGH, 14-nebula",
     })
     void everyPresetDrawsTheTrayAndItsDiceWithoutAGlError(QualityPreset preset, String diceSet) throws Exception {
-        DiceSet set = DiceSetCatalogue.builtIn().find(diceSet).orElseThrow();
+        DiceSet set = DiceSets.builtIn().find(diceSet).orElseThrow();
         drainGlErrors();
 
         Still still = draw(set, preset);
@@ -79,7 +79,7 @@ class QualityPresetSceneTest {
 
     @Test
     void eachPresetDrawsADifferentFrameOfTheSameScene() throws Exception {
-        DiceSet onyx = DiceSetCatalogue.builtIn().fallback();
+        DiceSet onyx = DiceSets.builtIn().fallback();
         Still low = draw(onyx, QualityPreset.LOW);
         Still medium = draw(onyx, QualityPreset.MEDIUM);
         Still high = draw(onyx, QualityPreset.HIGH);
@@ -93,7 +93,7 @@ class QualityPresetSceneTest {
 
     @Test
     void switchingBackToAPresetDrawsItsFrameAgain() throws Exception {
-        DiceSet nebula = DiceSetCatalogue.builtIn().find("14-nebula").orElseThrow();
+        DiceSet nebula = DiceSets.builtIn().find("14-nebula").orElseThrow();
         Still high = draw(nebula, QualityPreset.HIGH);
         Still low = draw(nebula, QualityPreset.LOW);
         Still lowAgain = draw(nebula, QualityPreset.LOW);

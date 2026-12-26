@@ -5,7 +5,7 @@ import static org.lwjgl.opengl.GL11C.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11C.glGetError;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.util.List;
@@ -52,7 +52,7 @@ class TranslucentDiceSetTest {
     @ParameterizedTest
     @ValueSource(strings = {"11-smoke", "12-ruby", "13-emerald", "14-nebula"})
     void everyTranslucentBuiltInDrawsADieWithoutAGlError(String identity) throws Exception {
-        DiceSet set = DiceSetCatalogue.builtIn().find(identity).orElseThrow();
+        DiceSet set = DiceSets.builtIn().find(identity).orElseThrow();
         assertThat(set.translucent()).isTrue();
         renderer.submit(() -> {
             // Start clean, so an error found below is this frame's.
@@ -72,7 +72,7 @@ class TranslucentDiceSetTest {
 
     @Test
     void aTranslucentDieShowsWhatIsBehindIt() throws Exception {
-        DiceSet smoke = clear(DiceSetCatalogue.builtIn().find("11-smoke").orElseThrow());
+        DiceSet smoke = clear(DiceSets.builtIn().find("11-smoke").orElseThrow());
         DiceSet opaque = withTransmission(smoke, 0);
 
         // Through a clear body the backdrop's colour reaches the Die's own pixels; an opaque body shows only its
@@ -87,7 +87,7 @@ class TranslucentDiceSetTest {
 
     @Test
     void theFarFacesNumeralsShowThroughTheBody() throws Exception {
-        DiceSet smoke = clear(DiceSetCatalogue.builtIn().find("11-smoke").orElseThrow());
+        DiceSet smoke = clear(DiceSets.builtIn().find("11-smoke").orElseThrow());
         DiceSet opaque = withTransmission(smoke, 0);
         SrgbColour black = new SrgbColour(0, 0, 0);
 
@@ -103,7 +103,7 @@ class TranslucentDiceSetTest {
 
     @Test
     void theVolumeMarchsSampleCountIsALever() throws Exception {
-        DiceSet nebula = DiceSetCatalogue.builtIn().find("14-nebula").orElseThrow();
+        DiceSet nebula = DiceSets.builtIn().find("14-nebula").orElseThrow();
         RenderFrame base = frame(nebula, DieKind.D20);
 
         Still eight = capture.take(renderer, base).get(10, TimeUnit.SECONDS);

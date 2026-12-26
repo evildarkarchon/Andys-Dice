@@ -4,9 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
-import io.github.evildarkarchon.andysdice.core.tray.TrayFile;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.stream.Stream;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Named;
@@ -25,12 +24,12 @@ class TrayMeshTest {
     private static final float MM_PER_CM = 10;
 
     static Stream<Arguments> trays() {
-        return BuiltInTrays.all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
+        return Trays.builtIn().all().stream().map(tray -> Arguments.of(Named.of(tray.name(), tray)));
     }
 
     @Test
     void theFloorOfARectangleIsTheWholeFootprintAtYZero() {
-        TrayMesh.Part floor = TrayMesh.of(BuiltInTrays.defaultTray()).floor();
+        TrayMesh.Part floor = TrayMesh.of(Trays.builtIn().fallback()).floor();
 
         assertThat(area(floor)).isCloseTo(300f * 200f, within(0.5f));
         for (int v = 0; v < floor.vertexCount(); v++) {
@@ -41,7 +40,7 @@ class TrayMeshTest {
 
     @Test
     void theFloorOfTheHexagonIsTheHexagon() {
-        TrayMesh.Part floor = TrayMesh.of(BuiltInTrays.find("02-leather-hexagon").orElseThrow()).floor();
+        TrayMesh.Part floor = TrayMesh.of(Trays.builtIn().find("02-leather-hexagon").orElseThrow()).floor();
 
         // Two trapezoids, each 100 mm deep between a 300 mm middle and a 165 mm flat (0.55 of the half-width).
         assertThat(area(floor)).isCloseTo(2 * (300f + 165f) / 2 * 100f, within(0.5f));
@@ -49,7 +48,7 @@ class TrayMeshTest {
 
     @Test
     void theFloorsTextureRunsOnAtOneTilePer100Mm() {
-        TrayMesh.Part floor = TrayMesh.of(BuiltInTrays.defaultTray()).floor();
+        TrayMesh.Part floor = TrayMesh.of(Trays.builtIn().fallback()).floor();
 
         for (int v = 0; v < floor.vertexCount(); v++) {
             Vector3f p = floor.position(v);
@@ -98,8 +97,8 @@ class TrayMeshTest {
 
     @Test
     void paddedWallsAreRoundedOverTheTopAndSquareOnesFlat() throws Exception {
-        Tray padded = TrayFile.parse("p", "format = 1\nwalls.profile = padded\n");
-        Tray square = TrayFile.parse("s", "format = 1\nwalls.profile = square\n");
+        Tray padded = Trays.parse("p", "format = 1\nwalls.profile = padded\n");
+        Tray square = Trays.parse("s", "format = 1\nwalls.profile = square\n");
 
         assertThat(slantedNormals(TrayMesh.of(padded).walls())).isPositive();
         assertThat(slantedNormals(TrayMesh.of(square).walls())).isZero();
@@ -122,7 +121,7 @@ class TrayMeshTest {
 
     @Test
     void theTableLiesJustUnderTheFloorAndReachesFarBeyondTheWalls() {
-        TrayMesh.Part table = TrayMesh.of(BuiltInTrays.defaultTray()).table();
+        TrayMesh.Part table = TrayMesh.of(Trays.builtIn().fallback()).table();
 
         for (int v = 0; v < table.vertexCount(); v++) {
             assertThat(table.position(v).y).isNegative().isGreaterThan(-1f);
