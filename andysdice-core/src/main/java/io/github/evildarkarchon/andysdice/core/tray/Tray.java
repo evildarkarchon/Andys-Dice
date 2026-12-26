@@ -1,6 +1,6 @@
 package io.github.evildarkarchon.andysdice.core.tray;
 
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.simulation.ContactMaterial;
 import io.github.evildarkarchon.andysdice.core.simulation.OutlinePoint;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;

@@ -6,8 +6,8 @@ import static org.lwjgl.opengl.GL11C.glGetError;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.joml.Quaterniond;

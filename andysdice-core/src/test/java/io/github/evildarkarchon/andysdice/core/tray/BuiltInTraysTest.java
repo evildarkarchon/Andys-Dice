@@ -3,7 +3,7 @@ package io.github.evildarkarchon.andysdice.core.tray;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.simulation.ContactMaterial;
 import io.github.evildarkarchon.andysdice.core.simulation.OutlinePoint;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;

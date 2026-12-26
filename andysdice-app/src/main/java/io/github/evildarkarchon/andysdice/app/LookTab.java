@@ -2,7 +2,7 @@ package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.LightRig;

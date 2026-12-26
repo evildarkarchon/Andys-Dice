@@ -3,8 +3,8 @@ package io.github.evildarkarchon.andysdice.render;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.lwjgl.opengl.GL20C.glDeleteProgram;
 
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import java.util.List;

@@ -10,7 +10,7 @@ import static org.lwjgl.opengl.GL20C.glUniform1i;
 import static org.lwjgl.opengl.GL20C.glUniform3f;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 
 /**
  * Hands a {@link DiceSet} to the uber-shader ({@code die.frag}): its colours converted to linear RGB, and its
