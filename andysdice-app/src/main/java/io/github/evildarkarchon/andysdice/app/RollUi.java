@@ -34,7 +34,7 @@ import javafx.stage.Window;
  *
  * <p>Tab runs in spec §3.2's focus order: the box, the die strip, the Roll button, the tabs, the open tab's content,
  * the bell, and round to the box. JavaFX takes that order from the order nodes were added, so the layout adds them in
- * it, whatever order they are drawn in. The window-wide shortcuts are {@link KeyboardMap}'s.
+ * it, whatever order they are drawn in. The window-wide shortcuts and Esc precedence are {@link KeyboardMap}'s.
  *
  * <p>This is the shell later tickets fill: the Breakdown in the result strip (#49), the error popup and the
  * "next: …" chip (#50), the bell's Notices (#52), and the tabs' contents (#55–#57, Settings). Each tab's content
@@ -335,8 +335,9 @@ final class RollUi extends BorderPane {
 
     /**
      * Tells whether the session has ended in the failure panel ({@link #showFailure}). From then on nothing may roll,
-     * open or change: the window-wide shortcuts check this, since a filter on this root still hears keys while the
-     * sidebar and toolbar are disabled.
+     * open or change: the window-wide shortcuts and Esc precedence ({@link KeyboardMap}) check this, since a filter on
+     * this root still hears keys while the sidebar and toolbar are disabled, and {@link RollEntry} actions check it
+     * too.
      *
      * @return {@code true} once the failure panel is shown
      */
@@ -356,6 +357,22 @@ final class RollUi extends BorderPane {
                 window.hide();
             }
         }
+    }
+
+    /**
+     * Tells whether a node is {@code ancestor} itself or a descendant of it in the scene graph.
+     *
+     * @param node the node to check, or {@code null}
+     * @param ancestor the possible ancestor, or {@code null}
+     * @return {@code true} if {@code node} is {@code ancestor} or has {@code ancestor} on its parent chain
+     */
+    static boolean within(Node node, Node ancestor) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (at == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

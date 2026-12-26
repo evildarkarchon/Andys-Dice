@@ -8,14 +8,13 @@ import java.util.Optional;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyCodeCombination;
-import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -26,9 +25,9 @@ import javafx.scene.layout.VBox;
  * The Saved tab (spec §3.2 "Saved tab", §3.6 "Saved Rolls"): the Player's Saved Rolls in their own order, kept in
  * {@code saved-rolls.txt}.
  * <ul>
- *   <li>+ New Saved Roll, or Ctrl+S anywhere in the window, opens the {@link SavedRollDialog} pre-filled with the
- *       box's expression; History's Save as a Saved Roll… opens it pre-filled with that Roll's. New ones go at the
- *       end, at most {@value SavedRolls#CAP}.</li>
+ *   <li>+ New Saved Roll, or {@link KeyboardMap#NEW_SHORTCUT Ctrl+S} anywhere in the window, opens the
+ *       {@link SavedRollDialog} pre-filled with the box's expression; History's Save as a Saved Roll… opens it
+ *       pre-filled with that Roll's. New ones go at the end, at most {@value SavedRolls#CAP}.</li>
  *   <li>A click copies a Saved Roll into the box, and a double-click rolls it (queuing while Dice move), recording
  *       the Roll with its name. One whose expression no longer parses is marked, won't roll, and stays editable.</li>
  *   <li>The up/down buttons or Alt+↑/↓ reorder; the edit button or F2 edits the name and expression inline, under
@@ -45,9 +44,6 @@ final class SavedTab {
 
     /** What the list reads with no Saved Rolls in it. */
     static final String EMPTY_TEXT = "No Saved Rolls yet. Use + New Saved Roll, or right-click a History entry.";
-
-    /** The shortcut that opens + New Saved Roll (spec §3.2 "Keyboard"). */
-    static final KeyCombination NEW_SHORTCUT = new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN);
 
     private static final String URI = "data:text/css;base64,"
             + Base64.getEncoder().encodeToString(css().getBytes(StandardCharsets.UTF_8));
@@ -95,24 +91,6 @@ final class SavedTab {
         // A filter, ahead of the list's own key handling (which would take Space for selection and Alt+↑/↓ for
         // moving it).
         list.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
-        // Esc's second step (spec §3.2 "Keyboard"): an edit left open while focus went elsewhere is cancelled before
-        // the Queued Roll is. Esc typed in the edit's own fields never gets that far: the editor takes it.
-        entry.setInlineEdit(() -> {
-            if (editing < 0) {
-                return false;
-            }
-            cancelEdit();
-            return true;
-        });
-        // A filter on the whole window's content, so Ctrl+S works from the box (whose own handling comes first
-        // otherwise) and from any tab.
-        // Not once the session has failed: this root still hears keys behind the failure panel (#62).
-        ui.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (NEW_SHORTCUT.match(event) && !ui.failed()) {
-                askNew(entry.text());
-                event.consume();
-            }
-        });
     }
 
     /**
@@ -120,8 +98,8 @@ final class SavedTab {
      * History's menu Save as a Saved Roll….
      *
      * @param ui the Roll UI whose Saved tab receives the list
-     * @param entry Roll Expression box owner, used to copy and roll Saved Rolls and whose Esc chain cancels an open
-     *     inline edit
+     * @param entry Roll Expression box owner, used to read the box, dismiss its {@link ErrorPopup}, and copy or roll
+     *     Saved Rolls
      * @param persistence where {@code saved-rolls.txt} is kept
      * @param history the History tab, whose menu gains Save as a Saved Roll…
      * @return the tab's content and actions
@@ -233,15 +211,26 @@ final class SavedTab {
         return Optional.empty();
     }
 
-    /** Cancels an inline edit, leaving the Saved Roll as it was, and puts the focus back on the list. */
-    void cancelEdit() {
+    /**
+     * Cancels an inline edit if one is open, leaving the Saved Roll as it was and keeping it selected. Focus returns to
+     * the list only when focus was inside the list (for instance in the inline editor's fields or buttons); if focus
+     * had moved elsewhere in the window, focus stays where it is.
+     *
+     * @return {@code true} if an inline edit was open and cancelled, {@code false} otherwise
+     */
+    boolean cancelEdit() {
         if (editing < 0) {
-            return;
+            return false;
         }
         int index = editing;
+        Node focus = ui.getScene() == null ? null : ui.getScene().getFocusOwner();
+        boolean focusInList = RollUi.within(focus, list);
         endEdit();
         list.getSelectionModel().select(index);
-        list.requestFocus();
+        if (focusInList) {
+            list.requestFocus();
+        }
+        return true;
     }
 
     /**

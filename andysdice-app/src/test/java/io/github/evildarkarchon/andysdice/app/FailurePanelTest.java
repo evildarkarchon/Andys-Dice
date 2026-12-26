@@ -430,6 +430,30 @@ class FailurePanelTest extends HeadlessUiTest {
     }
 
     @Test
+    void escDoesNothingBehindThePanelEvenWithAnInlineEditOpen() throws Exception {
+        Files.writeString(dataFolder.resolve("saved-rolls.txt"), "#andysdice saved-rolls.txt 1\nFireball\t8d6\n");
+        restartApp();
+        onFx(() -> ui().tabs().getSelectionModel().select(ui().savedTab()));
+        pulse(stage.getScene());
+        onFx(() -> {
+            saved().list().requestFocus();
+            saved().list().getSelectionModel().select(0);
+            robot().keyType(KeyCode.F2);
+        });
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+
+        dieOn("andysdice-render", new IllegalStateException("the GPU went away"));
+        assertThat(await(this::panelShown, WAIT)).isTrue();
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+
+        onFx(() -> robot().keyType(KeyCode.ESCAPE));
+
+        assertThat(fromFx(() -> saved().editingIndex())).isZero();
+        assertThat(fromFx(() -> panel().quitButton().isFocused())).isTrue();
+    }
+
+    @Test
     void rollEntryActionsAreNoOpsOnceTheSessionHasFailed() throws Exception {
         onFx(() -> {
             ui().expressionBox().setText("2d6");
