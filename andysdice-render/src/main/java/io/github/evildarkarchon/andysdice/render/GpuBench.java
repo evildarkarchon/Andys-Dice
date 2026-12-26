@@ -295,12 +295,11 @@ public final class GpuBench {
             double x = (i % COLUMNS - (COLUMNS - 1) / 2.0) * SPACING_X_MM;
             double z = (i / COLUMNS - (rows - 1) / 2.0) * SPACING_Z_MM;
             Vector3dc last = kind.solid().faces().getLast().normal();
-            // The d4 is read from the top: the face whose corner points up lies on the table.
+            // The d4 is read from the top: the face whose corner points up lies on the Tray floor.
             Vector3dc toward = kind == DieKind.D4 ? new Vector3d(0, -1, 0) : new Vector3d(0, 1, 0);
-            Quaterniond faceUp = new Quaterniond().rotationY(Math.toRadians(REST_YAW_DEGREES))
+            Quaterniond orientation = new Quaterniond()
+                    .rotationY(Math.toRadians(REST_YAW_DEGREES + i * YAW_STEP_DEGREES))
                     .mul(new Quaterniond().rotationTo(last, toward));
-            Quaterniond orientation = new Quaterniond().rotationY(Math.toRadians(i * YAW_STEP_DEGREES))
-                    .mul(faceUp);
             dice.add(new Die(kind, new Vector3d(x, kind.inradius(), z), orientation));
         }
         return List.copyOf(dice);

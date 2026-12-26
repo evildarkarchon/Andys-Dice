@@ -6,12 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.expression.RollExpressionCaps;
+import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.geometry.UpFace;
 import io.github.evildarkarchon.andysdice.core.simulation.OutlinePoint;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.Map;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -82,6 +86,36 @@ class GpuBenchTest {
                     .isEqualTo(die.kind().faceCount() - 1);
             assertThat(up.cocked()).as("die %d (%s) cocked", i, die.kind()).isFalse();
             assertThat(up.tiltDegrees()).as("die %d (%s) tilt", i, die.kind()).isLessThanOrEqualTo(1e-9);
+        }
+    }
+
+    @Test
+    void everyDieTurnsByTheExpectedWorldYawFromItsFaceUpPose() {
+        List<Die> dice = GpuBench.dice();
+
+        for (int i = 0; i < dice.size(); i++) {
+            Die die = dice.get(i);
+            assertThat(die.orientation().lengthSquared()).as("die %d (%s) unit quaternion", i, die.kind())
+                    .isCloseTo(1.0, org.assertj.core.data.Offset.offset(1e-12));
+
+            Vector3dc last = die.kind().solid().faces().getLast().normal();
+            Vector3dc toward = die.kind() == DieKind.D4 ? new Vector3d(0, -1, 0) : new Vector3d(0, 1, 0);
+            Quaterniond base = new Quaterniond().rotationTo(last, toward);
+            // World-space rotation applied on top of the flat face-up alignment.
+            Quaterniond worldYaw = new Quaterniond(die.orientation()).mul(new Quaterniond(base).invert());
+
+            double yaw = Math.toRadians(25 + i * 37);
+            assertThat(worldYaw.transform(new Vector3d(0, 1, 0)).distance(new Vector3d(0, 1, 0)))
+                    .as("die %d (%s) vertical axis", i, die.kind())
+                    .isLessThan(1e-12);
+            assertThat(worldYaw.transform(new Vector3d(1, 0, 0))
+                    .distance(new Vector3d(Math.cos(yaw), 0, -Math.sin(yaw))))
+                    .as("die %d (%s) world yaw on +X", i, die.kind())
+                    .isLessThan(1e-12);
+            assertThat(worldYaw.transform(new Vector3d(0, 0, 1))
+                    .distance(new Vector3d(Math.sin(yaw), 0, Math.cos(yaw))))
+                    .as("die %d (%s) world yaw on +Z", i, die.kind())
+                    .isLessThan(1e-12);
         }
     }
 
