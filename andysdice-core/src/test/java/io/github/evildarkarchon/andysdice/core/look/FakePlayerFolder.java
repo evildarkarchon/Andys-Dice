@@ -1,6 +1,7 @@
 package io.github.evildarkarchon.andysdice.core.look;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -15,13 +16,10 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
-import java.nio.file.WatchEvent;
-import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileAttributeView;
-import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
@@ -39,13 +37,12 @@ import java.util.Set;
  */
 public final class FakePlayerFolder {
 
-    private sealed interface Entry {
-        record RegularFile(byte[] bytes, IOException readError) implements Entry {}
-        record Directory() implements Entry {}
-    }
+    private static final BasicFileAttributes DIRECTORY_ATTRIBUTES = attributes(true, 0);
+
+    private record FakeFile(byte[] bytes, IOException readError) {}
 
     private final String folderName;
-    private final Map<String, Entry> entries = new LinkedHashMap<>();
+    private final Map<String, FakeFile> files = new LinkedHashMap<>();
     private IOException listError;
 
     private FakePlayerFolder(String folderName) {
@@ -57,21 +54,12 @@ public final class FakePlayerFolder {
     }
 
     public FakePlayerFolder file(String fileName, String text) {
-        return file(fileName, text.getBytes(StandardCharsets.UTF_8));
-    }
-
-    public FakePlayerFolder file(String fileName, byte[] bytes) {
-        entries.put(fileName, new Entry.RegularFile(bytes.clone(), null));
+        files.put(fileName, new FakeFile(text.getBytes(StandardCharsets.UTF_8), null));
         return this;
     }
 
     public FakePlayerFolder unreadableFile(String fileName, IOException error) {
-        entries.put(fileName, new Entry.RegularFile(new byte[0], Objects.requireNonNull(error, "error")));
-        return this;
-    }
-
-    public FakePlayerFolder subdirectory(String name) {
-        entries.put(name, new Entry.Directory());
+        files.put(fileName, new FakeFile(new byte[0], Objects.requireNonNull(error, "error")));
         return this;
     }
 
@@ -81,28 +69,74 @@ public final class FakePlayerFolder {
     }
 
     public Path path() {
-        Provider provider = new Provider(folderName, Map.copyOf(entries), listError);
-        return provider.folderPath();
+        return new Provider(folderName, Map.copyOf(files), listError).folderPath;
+    }
+
+    private static Path fakePath(FileSystem fs, String name) {
+        return (Path) Proxy.newProxyInstance(
+                FakePlayerFolder.class.getClassLoader(),
+                new Class<?>[] {Path.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getFileSystem" -> fs;
+                    case "getFileName" -> proxy;
+                    case "toString" -> name;
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    private static BasicFileAttributes attributes(boolean directory, long size) {
+        return (BasicFileAttributes) Proxy.newProxyInstance(
+                FakePlayerFolder.class.getClassLoader(),
+                new Class<?>[] {BasicFileAttributes.class},
+                (_, method, _) -> switch (method.getName()) {
+                    case "isDirectory" -> directory;
+                    case "isRegularFile" -> !directory;
+                    case "size" -> size;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    private static SeekableByteChannel readOnlyChannel(byte[] bytes) {
+        int[] position = {0};
+        boolean[] open = {true};
+        return (SeekableByteChannel) Proxy.newProxyInstance(
+                FakePlayerFolder.class.getClassLoader(),
+                new Class<?>[] {SeekableByteChannel.class},
+                (_, method, args) -> switch (method.getName()) {
+                    case "read" -> {
+                        if (position[0] >= bytes.length) {
+                            yield -1;
+                        }
+                        ByteBuffer dst = (ByteBuffer) args[0];
+                        int count = Math.min(dst.remaining(), bytes.length - position[0]);
+                        dst.put(bytes, position[0], count);
+                        position[0] += count;
+                        yield count;
+                    }
+                    case "size" -> (long) bytes.length;
+                    case "position" -> (long) position[0];
+                    case "isOpen" -> open[0];
+                    case "close" -> {
+                        open[0] = false;
+                        yield null;
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     private static final class Provider extends FileSystemProvider {
 
-        private final String folderName;
-        private final Map<String, Entry> entries;
+        private final Map<String, FakeFile> files;
         private final IOException listError;
-        private final MemoryFileSystem fileSystem;
-        private final MemoryPath folderPath;
+        private final FileSystem fileSystem = new MinimalFileSystem(this);
+        private final Path folderPath;
 
-        Provider(String folderName, Map<String, Entry> entries, IOException listError) {
-            this.folderName = folderName;
-            this.entries = entries;
+        Provider(String folderName, Map<String, FakeFile> files, IOException listError) {
+            this.files = files;
             this.listError = listError;
-            this.fileSystem = new MemoryFileSystem(this);
-            this.folderPath = new MemoryPath(fileSystem, folderName, true);
-        }
-
-        Path folderPath() {
-            return folderPath;
+            this.folderPath = fakePath(fileSystem, folderName);
         }
 
         @Override
@@ -113,422 +147,87 @@ public final class FakePlayerFolder {
         @Override
         public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
                 throws IOException {
-            if (!dir.equals(folderPath)) {
+            if (dir != folderPath) {
                 throw new NoSuchFileException(dir.toString());
             }
             if (listError != null) {
                 throw listError;
             }
-            List<Path> children = new ArrayList<>();
-            for (String name : entries.keySet()) {
-                Path child = new MemoryPath(fileSystem, name, false);
+            List<Path> children = new ArrayList<>(files.size());
+            for (String name : files.keySet()) {
+                Path child = fakePath(fileSystem, name);
                 if (filter.accept(child)) {
                     children.add(child);
                 }
             }
             return new DirectoryStream<>() {
-                @Override
-                public Iterator<Path> iterator() {
-                    return children.iterator();
-                }
-
-                @Override
-                public void close() {}
+                @Override public Iterator<Path> iterator() { return children.iterator(); }
+                @Override public void close() {}
             };
         }
 
         @Override
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options,
                 FileAttribute<?>... attrs) throws IOException {
-            if (path instanceof MemoryPath memory && !memory.isFolder) {
-                Entry entry = entries.get(memory.name);
-                if (entry instanceof Entry.RegularFile file) {
-                    if (file.readError() != null) {
-                        throw file.readError();
-                    }
-                    return new ByteArrayChannel(file.bytes());
-                }
+            FakeFile file = path == folderPath ? null : files.get(path.toString());
+            if (file == null) {
+                throw new NoSuchFileException(path.toString());
             }
-            throw new NoSuchFileException(path.toString());
+            if (file.readError() != null) {
+                throw file.readError();
+            }
+            return readOnlyChannel(file.bytes());
         }
 
         @Override
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
                 throws IOException {
-            if (!(path instanceof MemoryPath memory)) {
+            if (path == folderPath) {
+                return type.cast(DIRECTORY_ATTRIBUTES);
+            }
+            FakeFile file = files.get(path.toString());
+            if (file == null) {
                 throw new NoSuchFileException(path.toString());
             }
-            if (memory.isFolder) {
-                return type.cast(new SimpleAttributes(true, false, 0));
-            }
-            Entry entry = entries.get(memory.name);
-            if (entry == null) {
-                throw new NoSuchFileException(path.toString());
-            }
-            return switch (entry) {
-                case Entry.Directory _ -> type.cast(new SimpleAttributes(true, false, 0));
-                case Entry.RegularFile file -> type.cast(new SimpleAttributes(false, true, file.bytes().length));
-            };
+            return type.cast(attributes(false, file.bytes().length));
         }
 
-        @Override
-        public FileSystem newFileSystem(URI uri, Map<String, ?> env) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public FileSystem getFileSystem(URI uri) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Path getPath(URI uri) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void createDirectory(Path dir, FileAttribute<?>... attrs) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void delete(Path path) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void copy(Path source, Path target, CopyOption... options) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void move(Path source, Path target, CopyOption... options) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean isSameFile(Path path, Path path2) {
-            return path.equals(path2);
-        }
-
-        @Override
-        public boolean isHidden(Path path) {
-            return false;
-        }
-
-        @Override
-        public FileStore getFileStore(Path path) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void checkAccess(Path path, AccessMode... modes) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
-            return null;
-        }
-
-        @Override
-        public Map<String, Object> readAttributes(Path path, String attributes, LinkOption... options) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void setAttribute(Path path, String attribute, Object value, LinkOption... options) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String toString() {
-            return "FakePlayerFolder[" + folderName + "]";
-        }
+        // Remaining abstract FileSystemProvider operations are unused by read-only folder scanning.
+        @Override public FileSystem newFileSystem(URI u, Map<String, ?> e) { throw new UnsupportedOperationException(); }
+        @Override public FileSystem getFileSystem(URI u) { throw new UnsupportedOperationException(); }
+        @Override public Path getPath(URI u) { throw new UnsupportedOperationException(); }
+        @Override public void createDirectory(Path d, FileAttribute<?>... a) { throw new UnsupportedOperationException(); }
+        @Override public void delete(Path p) { throw new UnsupportedOperationException(); }
+        @Override public void copy(Path s, Path t, CopyOption... o) { throw new UnsupportedOperationException(); }
+        @Override public void move(Path s, Path t, CopyOption... o) { throw new UnsupportedOperationException(); }
+        @Override public boolean isSameFile(Path a, Path b) { return a.equals(b); }
+        @Override public boolean isHidden(Path p) { return false; }
+        @Override public FileStore getFileStore(Path p) { throw new UnsupportedOperationException(); }
+        @Override public void checkAccess(Path p, AccessMode... m) { throw new UnsupportedOperationException(); }
+        @Override public <V extends FileAttributeView> V getFileAttributeView(Path p, Class<V> t, LinkOption... o) { return null; }
+        @Override public Map<String, Object> readAttributes(Path p, String a, LinkOption... o) { throw new UnsupportedOperationException(); }
+        @Override public void setAttribute(Path p, String a, Object v, LinkOption... o) { throw new UnsupportedOperationException(); }
     }
 
-    private static final class MemoryFileSystem extends FileSystem {
+    private static final class MinimalFileSystem extends FileSystem {
 
-        private final Provider provider;
+        private final FileSystemProvider provider;
 
-        MemoryFileSystem(Provider provider) {
+        MinimalFileSystem(FileSystemProvider provider) {
             this.provider = provider;
         }
 
-        @Override
-        public FileSystemProvider provider() {
-            return provider;
-        }
-
-        @Override
-        public void close() {}
-
-        @Override
-        public boolean isOpen() {
-            return true;
-        }
-
-        @Override
-        public boolean isReadOnly() {
-            return true;
-        }
-
-        @Override
-        public String getSeparator() {
-            return "/";
-        }
-
-        @Override
-        public Iterable<Path> getRootDirectories() {
-            return List.of();
-        }
-
-        @Override
-        public Iterable<FileStore> getFileStores() {
-            return List.of();
-        }
-
-        @Override
-        public Set<String> supportedFileAttributeViews() {
-            return Set.of("basic");
-        }
-
-        @Override
-        public Path getPath(String first, String... more) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public PathMatcher getPathMatcher(String syntaxAndPattern) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public UserPrincipalLookupService getUserPrincipalLookupService() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public WatchService newWatchService() {
-            throw new UnsupportedOperationException();
-        }
-    }
-
-    private static final class MemoryPath implements Path {
-
-        private final MemoryFileSystem fileSystem;
-        private final String name;
-        private final boolean isFolder;
-
-        MemoryPath(MemoryFileSystem fileSystem, String name, boolean isFolder) {
-            this.fileSystem = fileSystem;
-            this.name = name;
-            this.isFolder = isFolder;
-        }
-
-        @Override
-        public FileSystem getFileSystem() {
-            return fileSystem;
-        }
-
-        @Override
-        public boolean isAbsolute() {
-            return isFolder;
-        }
-
-        @Override
-        public Path getRoot() {
-            return null;
-        }
-
-        @Override
-        public Path getFileName() {
-            return this;
-        }
-
-        @Override
-        public Path getParent() {
-            return null;
-        }
-
-        @Override
-        public int getNameCount() {
-            return 1;
-        }
-
-        @Override
-        public Path getName(int index) {
-            if (index != 0) {
-                throw new IllegalArgumentException();
-            }
-            return this;
-        }
-
-        @Override
-        public Path subpath(int beginIndex, int endIndex) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean startsWith(Path other) {
-            return false;
-        }
-
-        @Override
-        public boolean endsWith(Path other) {
-            return false;
-        }
-
-        @Override
-        public Path normalize() {
-            return this;
-        }
-
-        @Override
-        public Path resolve(Path other) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Path relativize(Path other) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public URI toUri() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Path toAbsolutePath() {
-            return this;
-        }
-
-        @Override
-        public Path toRealPath(LinkOption... options) {
-            return this;
-        }
-
-        @Override
-        public WatchKey register(WatchService watcher, WatchEvent.Kind<?>[] events, WatchEvent.Modifier... modifiers) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public int compareTo(Path other) {
-            return toString().compareTo(other.toString());
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof MemoryPath that
-                    && fileSystem == that.fileSystem
-                    && isFolder == that.isFolder
-                    && name.equals(that.name);
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(fileSystem, name, isFolder);
-        }
-
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
-
-    private record SimpleAttributes(boolean isDirectory, boolean isRegularFile, long size)
-            implements BasicFileAttributes {
-
-        private static final FileTime EPOCH = FileTime.fromMillis(0);
-
-        @Override
-        public FileTime lastModifiedTime() {
-            return EPOCH;
-        }
-
-        @Override
-        public FileTime lastAccessTime() {
-            return EPOCH;
-        }
-
-        @Override
-        public FileTime creationTime() {
-            return EPOCH;
-        }
-
-        @Override
-        public boolean isSymbolicLink() {
-            return false;
-        }
-
-        @Override
-        public boolean isOther() {
-            return false;
-        }
-
-        @Override
-        public Object fileKey() {
-            return null;
-        }
-    }
-
-    private static final class ByteArrayChannel implements SeekableByteChannel {
-
-        private final byte[] bytes;
-        private int position;
-        private boolean open = true;
-
-        ByteArrayChannel(byte[] bytes) {
-            this.bytes = bytes;
-        }
-
-        @Override
-        public int read(ByteBuffer dst) {
-            if (position >= bytes.length) {
-                return -1;
-            }
-            int count = Math.min(dst.remaining(), bytes.length - position);
-            dst.put(bytes, position, count);
-            position += count;
-            return count;
-        }
-
-        @Override
-        public int write(ByteBuffer src) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public long position() {
-            return position;
-        }
-
-        @Override
-        public SeekableByteChannel position(long newPosition) {
-            this.position = Math.toIntExact(newPosition);
-            return this;
-        }
-
-        @Override
-        public long size() {
-            return bytes.length;
-        }
-
-        @Override
-        public SeekableByteChannel truncate(long size) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean isOpen() {
-            return open;
-        }
-
-        @Override
-        public void close() {
-            open = false;
-        }
+        @Override public FileSystemProvider provider() { return provider; }
+        @Override public void close() {}
+        @Override public boolean isOpen() { return true; }
+        @Override public boolean isReadOnly() { return true; }
+        @Override public String getSeparator() { return "/"; }
+        @Override public Iterable<Path> getRootDirectories() { return List.of(); }
+        @Override public Iterable<FileStore> getFileStores() { return List.of(); }
+        @Override public Set<String> supportedFileAttributeViews() { return Set.of("basic"); }
+        @Override public Path getPath(String f, String... m) { throw new UnsupportedOperationException(); }
+        @Override public PathMatcher getPathMatcher(String s) { throw new UnsupportedOperationException(); }
+        @Override public UserPrincipalLookupService getUserPrincipalLookupService() { throw new UnsupportedOperationException(); }
+        @Override public WatchService newWatchService() { throw new UnsupportedOperationException(); }
     }
 }

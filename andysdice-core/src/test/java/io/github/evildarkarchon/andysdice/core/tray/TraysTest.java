@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.look.FakePlayerFolder;
+import io.github.evildarkarchon.andysdice.core.look.LookTestSupport;
 import io.github.evildarkarchon.andysdice.core.look.PlayerFileFormatException;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.simulation.ContactMaterial;
@@ -20,12 +21,8 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.stream.Stream;
 import org.assertj.core.data.Offset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -146,6 +143,39 @@ class TraysTest {
         assertThat(tray.walls().colour()).isEqualTo(new SrgbColour(0xab, 0xcd, 0xef));
         assertThat(tray.floor().surface()).isEqualTo(FloorSurface.LEATHER);
         assertThat(tray.name()).isEqualTo("Spaced");
+    }
+
+    @Test
+    void stripsUnicodeWhitespaceOnKeysAndValuesWithExactKeyPrecedence() throws Exception {
+        Tray tray = Trays.parse("x", String.join("\n",
+                "\u2003format\u3000 = \u20031\u3000",
+                "\u2003name\u3000 = \u3000Spaced\u2003",
+                "\u2003outline\u3000 = \u2003HexaGon\u3000",
+                "\u2003walls.color\u3000 = \u2003#AbCdEf\u3000",
+                "\u2003floor.surface\u3000 = \u3000Leather\u2003",
+                "\u2003floor.color\u3000 = \u2003#123456\u3000"));
+
+        assertThat(tray.name()).isEqualTo("Spaced");
+        assertThat(tray.outline()).isEqualTo(TrayOutline.HEXAGON);
+        assertThat(tray.walls().colour()).isEqualTo(new SrgbColour(0xab, 0xcd, 0xef));
+        assertThat(tray.floor().surface()).isEqualTo(FloorSurface.LEATHER);
+        assertThat(tray.floor().colour()).isEqualTo(new SrgbColour(0x12, 0x34, 0x56));
+
+        // Padded format keys still go through unified format validation.
+        assertThatThrownBy(() -> Trays.parse("padded-blank", "\u2003format\u3000 = \u2003\u3000\n"))
+                .isInstanceOf(PlayerFileFormatException.class)
+                .hasMessage("Tray padded-blank has no format");
+        assertThatThrownBy(() -> Trays.parse("padded-future", "\u2003format\u3000 = 2\n"))
+                .isInstanceOf(PlayerFileFormatException.class)
+                .hasMessage("Tray padded-future has format 2, newer than this version of Andy's Dice reads (1)");
+
+        // When both an exact key and a whitespace-padded variant appear, the exact key always wins.
+        assertThat(Trays.parse("exact-first",
+                "format = 1\n\u2003format = 2\nfloor.color = #112233\n\u2003floor.color = #445566\n").floor().colour())
+                .isEqualTo(new SrgbColour(0x11, 0x22, 0x33));
+        assertThat(Trays.parse("padded-first",
+                "\u2003format = 2\nformat = 1\n\u2003floor.color = #445566\nfloor.color = #112233\n").floor().colour())
+                .isEqualTo(new SrgbColour(0x11, 0x22, 0x33));
     }
 
     @Test
@@ -401,27 +431,7 @@ class TraysTest {
     void loadNeverWritesTouchesOrAddsFiles(@TempDir Path folder) throws IOException {
         Files.writeString(folder.resolve("good.tray"), TRAY.formatted("Good"), StandardCharsets.UTF_8);
         Files.writeString(folder.resolve("bad.tray"), "nothing here\n", StandardCharsets.UTF_8);
-        FileTime old = FileTime.fromMillis(1_000_000_000_000L);
-        try (Stream<Path> files = Files.list(folder)) {
-            for (Path file : files.toList()) {
-                Files.setLastModifiedTime(file, old);
-            }
-        }
-        Map<Path, String> before = snapshot(folder);
 
-        Trays.load(folder);
-
-        assertThat(snapshot(folder)).isEqualTo(before);
-    }
-
-    private static Map<Path, String> snapshot(Path folder) throws IOException {
-        Map<Path, String> files = new TreeMap<>();
-        try (Stream<Path> walk = Files.walk(folder)) {
-            for (Path file : walk.filter(Files::isRegularFile).toList()) {
-                files.put(folder.relativize(file), Files.getLastModifiedTime(file) + " "
-                        + new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1));
-            }
-        }
-        return files;
+        LookTestSupport.assertFolderUnchanged(folder, () -> Trays.load(folder));
     }
 }

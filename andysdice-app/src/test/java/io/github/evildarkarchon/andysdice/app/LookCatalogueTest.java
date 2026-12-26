@@ -32,10 +32,8 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -277,222 +275,113 @@ class LookCatalogueTest {
         return files;
     }
 
-    /** Internal marker interface so a wrapped {@link Path} can be unwrapped before delegating to the host provider. */
-    private interface WrappedPath extends Path {
-        Path unwrap();
-    }
+    private static final BasicFileAttributes DIRECTORY_ATTRIBUTES = (BasicFileAttributes) Proxy.newProxyInstance(
+            LookCatalogueTest.class.getClassLoader(),
+            new Class<?>[] {BasicFileAttributes.class},
+            (_, method, _) -> switch (method.getName()) {
+                case "isDirectory" -> true;
+                case "isRegularFile" -> false;
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
 
     /**
-     * Wraps {@code root} so {@link Files#list(Path)} on the named direct child folders throws the given
-     * {@link IOException} deterministically on Windows and Linux without touching OS directory permissions.
+     * Wraps {@code root} so resolving a named direct child returns a {@link Path} whose {@link Files#list(Path)}
+     * throws the given {@link IOException} deterministically on Windows and Linux without touching OS directory
+     * permissions; unresolved siblings stay on the host file system directly.
      */
     private static Path failingListFolders(Path root, Map<String, IOException> failuresByChildName) {
-        FileSystem realFs = root.getFileSystem();
-        FileSystemProvider realProvider = realFs.provider();
-        Map<Path, IOException> failures = new HashMap<>();
-        failuresByChildName.forEach((child, error) -> failures.put(root.resolve(child), error));
-
-        FileSystemProvider provider = new FileSystemProvider() {
-            @Override
-            public String getScheme() {
-                return realProvider.getScheme();
-            }
-
-            @Override
-            public FileSystem newFileSystem(URI uri, Map<String, ?> env) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public FileSystem getFileSystem(URI uri) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public Path getPath(URI uri) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options,
-                    FileAttribute<?>... attrs) throws IOException {
-                return realProvider.newByteChannel(unwrap(path), options, attrs);
-            }
-
-            @Override
-            public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
-                    throws IOException {
-                Path unwrapped = unwrap(dir);
-                IOException error = failures.get(unwrapped);
-                if (error != null) {
-                    throw error;
-                }
-                return realProvider.newDirectoryStream(unwrapped, filter);
-            }
-
-            @Override
-            public void createDirectory(Path dir, FileAttribute<?>... attrs) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public void delete(Path path) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public void copy(Path source, Path target, CopyOption... options) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public void move(Path source, Path target, CopyOption... options) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public boolean isSameFile(Path path, Path path2) throws IOException {
-                return realProvider.isSameFile(unwrap(path), unwrap(path2));
-            }
-
-            @Override
-            public boolean isHidden(Path path) throws IOException {
-                return realProvider.isHidden(unwrap(path));
-            }
-
-            @Override
-            public FileStore getFileStore(Path path) throws IOException {
-                return realProvider.getFileStore(unwrap(path));
-            }
-
-            @Override
-            public void checkAccess(Path path, AccessMode... modes) throws IOException {
-                realProvider.checkAccess(unwrap(path), modes);
-            }
-
-            @Override
-            public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type,
-                    LinkOption... options) {
-                return realProvider.getFileAttributeView(unwrap(path), type, options);
-            }
-
-            @Override
-            public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
-                    throws IOException {
-                return realProvider.readAttributes(unwrap(path), type, options);
-            }
-
-            @Override
-            public Map<String, Object> readAttributes(Path path, String attributes, LinkOption... options)
-                    throws IOException {
-                return realProvider.readAttributes(unwrap(path), attributes, options);
-            }
-
-            @Override
-            public void setAttribute(Path path, String attribute, Object value, LinkOption... options) {
-                throw new UnsupportedOperationException();
-            }
-        };
-
-        FileSystem fs = new FileSystem() {
-            @Override
-            public FileSystemProvider provider() {
-                return provider;
-            }
-
-            @Override
-            public void close() {}
-
-            @Override
-            public boolean isOpen() {
-                return realFs.isOpen();
-            }
-
-            @Override
-            public boolean isReadOnly() {
-                return true;
-            }
-
-            @Override
-            public String getSeparator() {
-                return realFs.getSeparator();
-            }
-
-            @Override
-            public Iterable<Path> getRootDirectories() {
-                return realFs.getRootDirectories();
-            }
-
-            @Override
-            public Iterable<FileStore> getFileStores() {
-                return realFs.getFileStores();
-            }
-
-            @Override
-            public Set<String> supportedFileAttributeViews() {
-                return realFs.supportedFileAttributeViews();
-            }
-
-            @Override
-            public Path getPath(String first, String... more) {
-                return wrap(realFs.getPath(first, more), this);
-            }
-
-            @Override
-            public PathMatcher getPathMatcher(String syntaxAndPattern) {
-                return realFs.getPathMatcher(syntaxAndPattern);
-            }
-
-            @Override
-            public UserPrincipalLookupService getUserPrincipalLookupService() {
-                return realFs.getUserPrincipalLookupService();
-            }
-
-            @Override
-            public WatchService newWatchService() {
-                throw new UnsupportedOperationException();
-            }
-        };
-        return wrap(root, fs);
-    }
-
-    private static Path wrap(Path real, FileSystem fs) {
         return (Path) Proxy.newProxyInstance(
                 LookCatalogueTest.class.getClassLoader(),
-                new Class<?>[] {WrappedPath.class},
-                (proxy, method, args) -> {
-                    if ("unwrap".equals(method.getName())) {
-                        return real;
-                    }
-                    if ("getFileSystem".equals(method.getName())) {
-                        return fs;
-                    }
-                    if ("equals".equals(method.getName()) && args != null && args.length == 1) {
-                        Object other = args[0] instanceof WrappedPath wrapped ? wrapped.unwrap() : args[0];
-                        return Objects.equals(real, other);
-                    }
-                    Object[] forwarded = args;
-                    if (args != null) {
-                        forwarded = args.clone();
-                        for (int i = 0; i < forwarded.length; i++) {
-                            if (forwarded[i] instanceof WrappedPath wrapped) {
-                                forwarded[i] = wrapped.unwrap();
-                            }
-                        }
+                new Class<?>[] {Path.class},
+                (_, method, args) -> {
+                    if ("resolve".equals(method.getName()) && args != null && args.length == 1
+                            && args[0] instanceof String child && failuresByChildName.containsKey(child)) {
+                        return unreadableFolder(root.resolve(child), failuresByChildName.get(child));
                     }
                     try {
-                        Object result = method.invoke(real, forwarded);
-                        if (result instanceof Path path && "resolve".equals(method.getName())) {
-                            return wrap(path, fs);
-                        }
-                        return result;
+                        return method.invoke(root, args);
                     } catch (InvocationTargetException e) {
                         throw e.getCause();
                     }
                 });
     }
 
-    private static Path unwrap(Path path) {
-        return path instanceof WrappedPath wrapped ? wrapped.unwrap() : path;
+    private static Path unreadableFolder(Path real, IOException error) {
+        FileSystem fs = new UnreadableFolderFileSystem(error);
+        return (Path) Proxy.newProxyInstance(
+                LookCatalogueTest.class.getClassLoader(),
+                new Class<?>[] {Path.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getFileSystem" -> fs;
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> {
+                        try {
+                            yield method.invoke(real, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    }
+                });
+    }
+
+    private static final class UnreadableFolderFileSystem extends FileSystem {
+
+        private final FileSystemProvider provider;
+
+        UnreadableFolderFileSystem(IOException listError) {
+            this.provider = new UnreadableFolderProvider(listError);
+        }
+
+        @Override public FileSystemProvider provider() { return provider; }
+        @Override public void close() {}
+        @Override public boolean isOpen() { return true; }
+        @Override public boolean isReadOnly() { return true; }
+        @Override public String getSeparator() { return "/"; }
+        @Override public Iterable<Path> getRootDirectories() { return List.of(); }
+        @Override public Iterable<FileStore> getFileStores() { return List.of(); }
+        @Override public Set<String> supportedFileAttributeViews() { return Set.of("basic"); }
+        @Override public Path getPath(String f, String... m) { throw new UnsupportedOperationException(); }
+        @Override public PathMatcher getPathMatcher(String s) { throw new UnsupportedOperationException(); }
+        @Override public UserPrincipalLookupService getUserPrincipalLookupService() { throw new UnsupportedOperationException(); }
+        @Override public WatchService newWatchService() { throw new UnsupportedOperationException(); }
+    }
+
+    private static final class UnreadableFolderProvider extends FileSystemProvider {
+
+        private final IOException listError;
+
+        UnreadableFolderProvider(IOException listError) {
+            this.listError = listError;
+        }
+
+        @Override public String getScheme() { return "unreadable"; }
+
+        @Override
+        public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
+                throws IOException {
+            throw listError;
+        }
+
+        @Override
+        public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) {
+            return type.cast(DIRECTORY_ATTRIBUTES);
+        }
+
+        @Override public FileSystem newFileSystem(URI u, Map<String, ?> e) { throw new UnsupportedOperationException(); }
+        @Override public FileSystem getFileSystem(URI u) { throw new UnsupportedOperationException(); }
+        @Override public Path getPath(URI u) { throw new UnsupportedOperationException(); }
+        @Override public SeekableByteChannel newByteChannel(Path p, Set<? extends OpenOption> o, FileAttribute<?>... a) { throw new UnsupportedOperationException(); }
+        @Override public void createDirectory(Path d, FileAttribute<?>... a) { throw new UnsupportedOperationException(); }
+        @Override public void delete(Path p) { throw new UnsupportedOperationException(); }
+        @Override public void copy(Path s, Path t, CopyOption... o) { throw new UnsupportedOperationException(); }
+        @Override public void move(Path s, Path t, CopyOption... o) { throw new UnsupportedOperationException(); }
+        @Override public boolean isSameFile(Path a, Path b) { return a.equals(b); }
+        @Override public boolean isHidden(Path p) { return false; }
+        @Override public FileStore getFileStore(Path p) { throw new UnsupportedOperationException(); }
+        @Override public void checkAccess(Path p, AccessMode... m) { throw new UnsupportedOperationException(); }
+        @Override public <V extends FileAttributeView> V getFileAttributeView(Path p, Class<V> t, LinkOption... o) { return null; }
+        @Override public Map<String, Object> readAttributes(Path p, String a, LinkOption... o) { throw new UnsupportedOperationException(); }
+        @Override public void setAttribute(Path p, String a, Object v, LinkOption... o) { throw new UnsupportedOperationException(); }
     }
 }
