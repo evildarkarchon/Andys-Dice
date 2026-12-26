@@ -24,9 +24,10 @@ and selected span included
 ## Consequences
 
 - **Upstream risk.** The headless platform lives in `com.sun.glass.ui.headless`, is chosen by a system property
-  rather than an API, and was integrated under a "POC" title. One test base class owns those flags, so if a
-  JavaFX update breaks or removes the platform, the same tests move to real windows on the Windows runner by
-  changing that class.
+  rather than an API, and was integrated under a "POC" title. The parent POM's `andysdice.headlessFx` Surefire
+  property is the single owner of those flags, so if a JavaFX update breaks or removes the platform (or for local
+  inspection), the same tests run in real windows on the Windows runner by passing `-Dandysdice.headlessFx=` or
+  clearing that property, with zero source edits.
 - **Error span.** The geometry is pure Java and tested without a toolkit: span to selection range, and span to
   the popup's anchor. A UI test then checks that a bad Roll Expression leaves the box's selection on exactly the
   #7 span, shows the one message in the popup, and starts no Roll.

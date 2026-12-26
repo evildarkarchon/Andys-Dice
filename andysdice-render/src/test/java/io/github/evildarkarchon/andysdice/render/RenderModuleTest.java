@@ -70,7 +70,7 @@ class RenderModuleTest {
     }
 
     @Test
-    void exportsOnlyTheSixteenPublicTypes() throws Exception {
+    void exportsOnlyTheFifteenPublicTypes() throws Exception {
         Path classesRoot = Path.of(DiceRenderer.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         Path packageDir = classesRoot.resolve("io/github/evildarkarchon/andysdice/render");
         List<Class<?>> publicTypes = new ArrayList<>();
@@ -103,8 +103,7 @@ class RenderModuleTest {
                 ThrowPlayback.class,
                 Pickup.class,
                 GpuBench.class,
-                Gallery.class,
-                HeadlessPlatform.class);
+                Gallery.class);
     }
 
     @Test

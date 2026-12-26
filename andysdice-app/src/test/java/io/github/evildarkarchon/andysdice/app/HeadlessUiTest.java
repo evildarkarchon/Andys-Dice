@@ -1,7 +1,6 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.render.HeadlessPlatform;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -58,12 +57,11 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link #configureSession(RollSession.Opener)}. {@link #restartApp()} closes the window and session, then opens the
  * app again on the same folder, wall clock, and Face Value script, as the next run would.
  *
- * <p><b>The headless flags are {@link HeadlessPlatform}'s.</b> This class starts the toolkit through it, once per
- * test JVM, on {@code glass.platform=Headless} and Prism's {@code sw} pipeline, as render's tests do; that render class
- * is the one owner of those flags (ADR-0011). If a JavaFX update breaks or removes the headless platform, delete the
- * two properties there and the same tests run in real windows on the Windows runner. This class also points the
- * data-folder override property ({@value #DATA_FOLDER_PROPERTY}) at a fresh temp folder for every test, so nothing a
- * test persists survives it.
+ * <p><b>The headless flags live in the parent POM's {@code andysdice.headlessFx} Surefire property</b> (ADR-0011),
+ * the single owner for every module's tests. This class starts the toolkit once per test JVM without setting any
+ * Glass or Prism properties in Java, so passing {@code -Dandysdice.headlessFx=} runs the same tests in real windows
+ * without editing any source file. This class also points the data-folder override property
+ * ({@value #DATA_FOLDER_PROPERTY}) at a fresh temp folder for every test, so nothing a test persists survives it.
  *
  * <p><b>Threads.</b> JUnit runs on its own thread; everything touching JavaFX goes through {@link #onFx} (or
  * {@link #fromFx} for a result), which runs on the JavaFX Application Thread and waits. Work the app posts with
@@ -119,19 +117,26 @@ abstract class HeadlessUiTest {
     /** Where every test's wall clock starts: a Sunday. */
     static final Instant WALL_CLOCK_START = Instant.parse("2026-10-25T12:00:00Z");
 
+    private static boolean toolkitStarted;
+
     private String previousDataFolder;
     private Robot robot;
     /** The Roll's state snapshot published last; read and written on the JavaFX thread. */
     private RollState rollState;
 
     /**
-     * Starts JavaFX once per test JVM on its built-in headless platform, if no test has yet. Safe to call from any
-     * test class, including ones that don't extend this one.
+     * Starts JavaFX once per test JVM if no test has yet, and keeps it running when the last window closes so one test
+     * closing its window doesn't stop the toolkit for the next. Safe to call from any test class, including ones that
+     * don't extend this one.
      */
     @BeforeAll
-    static void startToolkit() {
-        // The headless choice itself (ADR-0011) is HeadlessPlatform's, shared with render's tests.
-        HeadlessPlatform.start();
+    static synchronized void startToolkit() {
+        if (toolkitStarted) {
+            return;
+        }
+        Platform.startup(() -> {});
+        Platform.setImplicitExit(false);
+        toolkitStarted = true;
     }
 
     /**
