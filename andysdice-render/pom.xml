@@ -5,7 +5,7 @@
 
   Dev-only gallery (ADR-0005, ticket #40): a still of every Die Kind in fixed poses, in every built-in Dice Set
   (#42), written as PNGs to andysdice-render/target/gallery:
-      mvn -pl andysdice-render -am process-classes -Pgallery
+      mvn -pl andysdice-render -am process-test-classes -Pgallery
 
   Dev-only GPU bench (ADR-0014, ticket #61): the most expensive scene's GPU time at 1080p per Quality Preset:
       mvn -pl andysdice-render -am process-classes -Pgpu-bench
@@ -107,8 +107,10 @@
 
     <profiles>
         <!-- The dev-only gallery (ADR-0005, ticket #40): a still of every Die Kind in fixed poses, written to
-             target/gallery, with the shared JVM option sets (ADR-0004). A profile of this module only, so -am
-             can build the modules it needs without trying to run anything in them. -->
+             target/gallery, with the shared JVM option sets (ADR-0004). Gallery lives in this module's test tree and
+             is patched onto the render module at process-test-classes beside the runtime module path (never placing
+             test libraries on the module path). A profile of this module only, so -am can build the modules it needs
+             without trying to run anything in them. -->
         <profile>
             <id>gallery</id>
             <build>
@@ -119,7 +121,7 @@
                         <executions>
                             <execution>
                                 <id>gallery</id>
-                                <phase>process-classes</phase>
+                                <phase>process-test-classes</phase>
                                 <goals>
                                     <goal>exec</goal>
                                 </goals>
@@ -131,6 +133,8 @@
                                     <arguments>
                                         <argument>--module-path</argument>
                                         <modulepath/>
+                                        <argument>--patch-module</argument>
+                                        <argument>io.github.evildarkarchon.andysdice.render=${project.build.testOutputDirectory}</argument>
                                         <argument>--module</argument>
                                         <argument>io.github.evildarkarchon.andysdice.render/io.github.evildarkarchon.andysdice.render.Gallery</argument>
                                         <argument>${project.build.directory}/gallery</argument>

@@ -70,7 +70,7 @@ public record SrgbColour(int red, int green, int blue) {
         return linear(blue);
     }
 
-    /** The sRGB transfer function, inverted: the exact piecewise curve, as {@code srgb.glsl} encodes. */
+    /** The sRGB transfer function, inverted: the exact piecewise curve. */
     private static double linear(int channel) {
         double c = channel / 255.0;
         return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);

@@ -434,12 +434,12 @@ are `io.github.evildarkarchon.andysdice.<module>` and artifact IDs `andysdice-<m
 |---|---|---|---|
 | `core` | the Roll Expression parser and evaluator; Roll Result and Breakdown; Face Value selection; Die Kind solids, face tables and Numbering Rotation; the engine-neutral Recording types and simulator seam; the Throw planner (Attempts, retries, Cocked Rethrows, reroll rounds); the playback clock; `.diceset` and `.tray` parsing and Player File catalogues | — | none |
 | `physics` | the Jolt simulator behind the seam: the four endings, Release, Settle Nudges, contact events; our native loader | `core` | jolt-jni |
-| `render` | mesh and numeral-atlas generation (pure packages, tested without GL); the GL renderer and shaders; native context creation; the FBO/PBO bridge behind the transport seam; the gallery and `--bench` | `core` | LWJGL |
+| `render` | mesh and numeral-atlas generation (pure packages, tested without GL); the GL renderer and shaders; native context creation; the FBO/PBO bridge behind the transport seam; `--bench` | `core` | LWJGL |
 | `sound` | the streaming mixer, the sample bank and `SOURCES.md`, the sink seam | `core` | none (`javax.sound`) |
 | `app` | the JavaFX shell and Roll UI; persistence; the lock file; `--smoke-test`; wiring | all above | JavaFX |
 | `assembly` | the `jpackage` app-image and zip, `app\legal\`, the Failsafe smoke tests | `app` | — |
 
-The fake simulator lives in `core`'s test fixtures, and the stand-in tray (ADR-0011) in `app`'s.
+The fake simulator lives in `core`'s test fixtures, the soak harness in `physics`'s test tree, the dev gallery in `render`'s test tree, and the stand-in tray (ADR-0011) in `app`'s.
 
 **The decisions:**
 
@@ -496,7 +496,6 @@ reopening anything.
 - **Formats and names:**
   - the syntax of the version header line;
   - the `settings.properties` and `.tray` key names;
-  - the gallery flag;
   - the natives-directory and data-folder override property names.
 - **Tuning:**
   - each Quality Preset's lever values (tuned against `--bench`);

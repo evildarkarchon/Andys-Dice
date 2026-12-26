@@ -49,6 +49,14 @@ class SoundModuleTest {
     }
 
     @Test
+    void exportsOnlyTheSoundPackage() {
+        assertThat(MODULE.getDescriptor().exports().stream()
+                        .map(ModuleDescriptor.Exports::source)
+                        .collect(Collectors.toSet()))
+                .containsExactly("io.github.evildarkarchon.andysdice.sound");
+    }
+
+    @Test
     void exportsOnlyTheThreePublicTypes() throws Exception {
         Path classesRoot = Path.of(SoundOutput.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         Path packageDir = classesRoot.resolve("io/github/evildarkarchon/andysdice/sound");

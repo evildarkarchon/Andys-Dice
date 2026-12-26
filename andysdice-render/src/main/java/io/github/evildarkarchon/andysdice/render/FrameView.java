@@ -22,8 +22,7 @@ import javafx.stage.Window;
  * DiceRenderer renderer = DiceRenderer.start(view, initialFrame);
  * }</pre>
  *
- * <p>Thread contract: a JavaFX node, so used on the JavaFX Application Thread, except
- * {@link #framesPresented()}, which any thread may read.
+ * <p>Thread contract: a JavaFX node, so used on the JavaFX Application Thread.
  */
 public final class FrameView extends Region {
 
@@ -93,16 +92,16 @@ public final class FrameView extends Region {
      *
      * @return the image of the last presented frame, or {@code null} before the first
      */
-    public Image image() {
+    Image image() {
         return imageView.getImage();
     }
 
     /**
-     * How many frames have been put on screen, for tests and timing.
+     * How many frames have been put on screen, for tests and timing. May be read from any thread.
      *
      * @return the count since the view was made
      */
-    public long framesPresented() {
+    long framesPresented() {
         return presenter.framesPresented();
     }
 
@@ -110,8 +109,8 @@ public final class FrameView extends Region {
      * Sets who is told each time a frame is put on screen, for timing: {@code --bench} times Enter to first motion
      * up to the first frame of the Throw shown here (ADR-0014).
      *
-     * @param listener run on the JavaFX thread right after each frame is shown and counted in
-     *     {@link #framesPresented()}; it must not block. {@code null} for none. It replaces any earlier listener.
+     * @param listener run on the JavaFX thread right after each frame is shown; it must not block. {@code null}
+     *     for none. It replaces any earlier listener.
      */
     public void setOnFramePresented(Runnable listener) {
         presenter.setOnPresented(listener);

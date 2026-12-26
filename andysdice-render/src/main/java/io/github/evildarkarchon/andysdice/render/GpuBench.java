@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleConsumer;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 /**
  * The GPU half of the dev-only {@code --bench} (ADR-0014, ticket #61): it draws the most expensive scene at
@@ -80,7 +81,8 @@ public final class GpuBench {
     private static final double SPACING_X_MM = 36;
     private static final double SPACING_Z_MM = 34;
     private static final int COLUMNS = 5;
-    // Each Die turned a little more about the vertical than the last, so no two are seen alike.
+    // Base yaw on the resting face-up pose so no face sits square on, plus per-Die step so no two are seen alike.
+    private static final double REST_YAW_DEGREES = 25;
     private static final double YAW_STEP_DEGREES = 37;
     private static final double ASPECT = (double) WIDTH_PX / HEIGHT_PX;
     // How long any one frame's GPU time may take to come back before the bench gives up.
@@ -292,8 +294,12 @@ public final class GpuBench {
             DieKind kind = kinds[i % kinds.length];
             double x = (i % COLUMNS - (COLUMNS - 1) / 2.0) * SPACING_X_MM;
             double z = (i / COLUMNS - (rows - 1) / 2.0) * SPACING_Z_MM;
-            Quaterniond orientation = new Quaterniond().rotationY(Math.toRadians(i * YAW_STEP_DEGREES))
-                    .mul(Gallery.orientation(kind, Gallery.Pose.FACE_UP));
+            Vector3dc last = kind.solid().faces().getLast().normal();
+            // The d4 is read from the top: the face whose corner points up lies on the Tray floor.
+            Vector3dc toward = kind == DieKind.D4 ? new Vector3d(0, -1, 0) : new Vector3d(0, 1, 0);
+            Quaterniond orientation = new Quaterniond()
+                    .rotationY(Math.toRadians(REST_YAW_DEGREES + i * YAW_STEP_DEGREES))
+                    .mul(new Quaterniond().rotationTo(last, toward));
             dice.add(new Die(kind, new Vector3d(x, kind.inradius(), z), orientation));
         }
         return List.copyOf(dice);

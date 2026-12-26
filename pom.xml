@@ -110,6 +110,13 @@
         <!-- The app's entry point as module/class, for the dev run (app) and the jpackage launcher (assembly). -->
         <andysdice.launcherMain>io.github.evildarkarchon.andysdice.app/io.github.evildarkarchon.andysdice.app.Main</andysdice.launcherMain>
 
+        <!--
+          The one owner of JavaFX's headless platform flags (ADR-0011), applied to Surefire's test JVMs only
+          (never Failsafe or the packaged launcher). Pass -Dandysdice.headlessFx= to run the same JavaFX tests
+          in real windows without editing any source file.
+        -->
+        <andysdice.headlessFx>-Dglass.platform=Headless -Dprism.order=sw</andysdice.headlessFx>
+
         <!-- Extra JVM options for a module's tests. Modules set this; they never override argLine itself,
              so the native-access set can't be dropped by accident. -->
         <andysdice.test.jvmArgs></andysdice.test.jvmArgs>
@@ -255,7 +262,7 @@
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>${maven-surefire-plugin.version}</version>
                     <configuration>
-                        <argLine>${andysdice.nativeAccess} ${andysdice.lwjglOptions} ${andysdice.joltNatives} ${andysdice.jomlOptions} ${andysdice.test.jvmArgs}</argLine>
+                        <argLine>${andysdice.nativeAccess} ${andysdice.lwjglOptions} ${andysdice.joltNatives} ${andysdice.jomlOptions} ${andysdice.headlessFx} ${andysdice.test.jvmArgs}</argLine>
                         <excludedGroups>${andysdice.test.excludedGroups}</excludedGroups>
                         <systemPropertyVariables>
                             <!-- Lets the gl tag guard test see which groups this build meant to leave out. -->
@@ -367,7 +374,7 @@
         <!--
           The soak (ADR-0005, ADR-0013, ADR-0014): also runs the slow-tagged tests, chiefly physics' JoltSoakTest,
           which throws 1,000 20-Dice Rolls into each built-in Tray through the real planner and Jolt and fails on
-          core's Soak gates. Run by the nightly workflow: mvn verify -Psoak -pl andysdice-physics -am
+          physics' Soak gates. Run by the nightly workflow: mvn verify -Psoak -pl andysdice-physics -am
         -->
         <profile>
             <id>soak</id>
