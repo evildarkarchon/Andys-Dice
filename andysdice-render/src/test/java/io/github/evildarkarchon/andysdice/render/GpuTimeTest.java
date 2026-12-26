@@ -3,7 +3,7 @@ package io.github.evildarkarchon.andysdice.render;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +24,7 @@ class GpuTimeTest {
 
     private static final int SIZE = 96;
     private static final RenderFrame FRAME = RenderFrame.EMPTY
-            .withTray(BuiltInTrays.defaultTray())
+            .withTray(Trays.builtIn().fallback())
             .withDice(List.of(new Die(DieKind.D20, new Vector3d(0, 11, 0), new Quaterniond())));
 
     private static CaptureTransport capture;

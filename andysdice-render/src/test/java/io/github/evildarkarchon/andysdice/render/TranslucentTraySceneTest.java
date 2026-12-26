@@ -3,10 +3,10 @@ package io.github.evildarkarchon.andysdice.render;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.joml.Quaterniond;
@@ -44,10 +44,10 @@ class TranslucentTraySceneTest {
 
     @Test
     void aTranslucentDieRefractsTheFloorOfTheTrayItLiesIn() throws Exception {
-        DiceSet smoke = TranslucentDiceSetTest.clear(DiceSetCatalogue.builtIn().find("11-smoke").orElseThrow());
+        DiceSet smoke = TranslucentDiceSetTest.clear(DiceSets.builtIn().find("11-smoke").orElseThrow());
         DiceSet opaque = TranslucentDiceSetTest.withTransmission(smoke, 0);
-        Tray felt = BuiltInTrays.find("01-green-felt").orElseThrow();
-        Tray walnut = BuiltInTrays.find("03-walnut-board").orElseThrow();
+        Tray felt = Trays.builtIn().find("01-green-felt").orElseThrow();
+        Tray walnut = Trays.builtIn().find("03-walnut-board").orElseThrow();
 
         int[] opaqueOnFelt = inTray(opaque, felt).pixels();
         int[] opaqueOnWalnut = inTray(opaque, walnut).pixels();

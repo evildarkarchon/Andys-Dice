@@ -1,11 +1,11 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.expression.RollExpressionCaps;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
 import java.io.PrintStream;
 import java.util.ArrayList;
@@ -262,11 +262,11 @@ public final class GpuBench {
      */
     public static List<Scene> scenes() {
         List<Scene> scenes = new ArrayList<>();
-        for (DiceSet set : DiceSetCatalogue.builtIn().diceSets()) {
+        for (DiceSet set : DiceSets.builtIn().all()) {
             if (!set.translucent()) {
                 continue;
             }
-            for (Tray tray : BuiltInTrays.all()) {
+            for (Tray tray : Trays.builtIn().all()) {
                 for (LightRig rig : LightRig.values()) {
                     for (Shot shot : Shot.values()) {
                         scenes.add(new Scene(new Look(set, tray, rig), shot));

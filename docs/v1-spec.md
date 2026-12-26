@@ -432,7 +432,7 @@ are `io.github.evildarkarchon.andysdice.<module>` and artifact IDs `andysdice-<m
 
 | Module | Holds | Depends on | Natives / GL |
 |---|---|---|---|
-| `core` | the Roll Expression parser and evaluator; Roll Result and Breakdown; Face Value selection; Die Kind solids, face tables and Numbering Rotation; the engine-neutral Recording types and simulator seam; the Throw planner (Attempts, retries, Cocked Rethrows, reroll rounds); the playback clock; `.diceset` and `.tray` parsing | — | none |
+| `core` | the Roll Expression parser and evaluator; Roll Result and Breakdown; Face Value selection; Die Kind solids, face tables and Numbering Rotation; the engine-neutral Recording types and simulator seam; the Throw planner (Attempts, retries, Cocked Rethrows, reroll rounds); the playback clock; `.diceset` and `.tray` parsing and Player File catalogues | — | none |
 | `physics` | the Jolt simulator behind the seam: the four endings, Release, Settle Nudges, contact events; our native loader | `core` | jolt-jni |
 | `render` | mesh and numeral-atlas generation (pure packages, tested without GL); the GL renderer and shaders; native context creation; the FBO/PBO bridge behind the transport seam; the gallery and `--bench` | `core` | LWJGL |
 | `sound` | the streaming mixer, the sample bank and `SOURCES.md`, the sink seam | `core` | none (`javax.sound`) |

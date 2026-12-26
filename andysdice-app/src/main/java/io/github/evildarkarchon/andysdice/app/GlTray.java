@@ -1,8 +1,8 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.DiceRenderer;
 import io.github.evildarkarchon.andysdice.render.FrameView;
 import io.github.evildarkarchon.andysdice.render.GlDriver;
@@ -74,8 +74,8 @@ final class GlTray implements TraySurface, Bench.Target, AutoCloseable {
 
     /**
      * Starts the GL context on the render thread, eagerly, so no OpenGL 3.3 fails here, at start-up, and seeds the
-     * first-run Tray, empty, in the default look ({@link BuiltInTrays#defaultTray()}, {@link LightRig#DEFAULT}, and
-     * {@link QualityPreset#DEFAULT}) before the Look and Settings tabs apply the Player's saved choices.
+     * first-run Tray, empty, in the default look (the fallback of {@link Trays#builtIn()}, {@link LightRig#DEFAULT},
+     * and {@link QualityPreset#DEFAULT}) before the Look and Settings tabs apply the Player's saved choices.
      *
      * @param clock the playback clock the settle-in camera eases on
      * @param failures told of the render thread's death, which is also how a lost GL context ends the session
@@ -86,7 +86,7 @@ final class GlTray implements TraySurface, Bench.Target, AutoCloseable {
     static GlTray start(PlaybackClock clock, FailureGuard failures) {
         Objects.requireNonNull(clock, "clock");
         Objects.requireNonNull(failures, "failures");
-        Tray tray = BuiltInTrays.defaultTray();
+        Tray tray = Trays.builtIn().fallback();
         // Reduced motion follows the system (spec §3.2), read as each pose is worked out, so a change applies at once.
         TrayCamera camera = new TrayCamera(clock, Framing.of(tray.geometry()), REDUCED_MOTION);
         // The default look and Quality Preset until the Look and Settings tabs apply the Player's saved choices (#60).

@@ -48,7 +48,7 @@ import static org.lwjgl.opengl.GL30C.glDeleteVertexArrays;
 import static org.lwjgl.opengl.GL30C.glGenVertexArrays;
 import static org.lwjgl.opengl.GL30C.glGenerateMipmap;
 
-import io.github.evildarkarchon.andysdice.core.diceset.SrgbColour;
+import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import io.github.evildarkarchon.andysdice.render.tray.SurfaceLook;
 import io.github.evildarkarchon.andysdice.render.tray.SurfaceTexture;

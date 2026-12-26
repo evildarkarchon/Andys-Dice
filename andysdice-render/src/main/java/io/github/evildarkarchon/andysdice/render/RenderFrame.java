@@ -1,7 +1,7 @@
 package io.github.evildarkarchon.andysdice.render;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +36,7 @@ public final class RenderFrame {
     public static final RenderFrame EMPTY = new RenderFrame(
             List.of(),
             Camera.DEFAULT,
-            DiceSetCatalogue.builtIn().fallback(),
+            DiceSets.builtIn().fallback(),
             null,
             LightRig.DEFAULT,
             QualityPreset.HIGH,

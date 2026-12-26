@@ -6,6 +6,7 @@ import static io.github.evildarkarchon.andysdice.app.HeadlessUiTest.onFx;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.planner.RollPlan;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
 import io.github.evildarkarchon.andysdice.render.Look;
@@ -549,7 +550,7 @@ class RollSessionTest {
     void startupNoticesForSetAsideSettingsAndSkippedPlayerFilesReachTheBellWithoutExtraWiring() throws Exception {
         Files.writeString(dataFolder.resolve(Settings.FILE_NAME), "#andysdice settings.properties 99\n",
                 StandardCharsets.UTF_8);
-        Path diceSetsDir = Files.createDirectories(dataFolder.resolve(LookCatalogue.DICE_SETS_FOLDER));
+        Path diceSetsDir = Files.createDirectories(dataFolder.resolve(DiceSets.FOLDER));
         Files.writeString(diceSetsDir.resolve("future.diceset"), "format = 99\nname = Future\n",
                 StandardCharsets.UTF_8);
 
@@ -576,7 +577,7 @@ class RollSessionTest {
     @Test
     void separateStateFolderKeepsPersistedStateOutOfDataFolderWhileLoadingPlayerFilesFromDataFolder(
             @TempDir Path stateFolder) throws Exception {
-        Path diceSetsDir = Files.createDirectories(dataFolder.resolve(LookCatalogue.DICE_SETS_FOLDER));
+        Path diceSetsDir = Files.createDirectories(dataFolder.resolve(DiceSets.FOLDER));
         Files.writeString(diceSetsDir.resolve("amber.diceset"),
                 "format = 1\nname = Amber\nbase = #102030\n", StandardCharsets.UTF_8);
 

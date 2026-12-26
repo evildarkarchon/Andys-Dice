@@ -3,7 +3,7 @@ package io.github.evildarkarchon.andysdice.render;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.lwjgl.opengl.GL20C.glDeleteProgram;
 
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.geometry.DieKind;
 import io.github.evildarkarchon.andysdice.core.simulation.Orientation;
 import io.github.evildarkarchon.andysdice.core.simulation.Pose;
@@ -82,7 +82,7 @@ class DiceSceneTest {
         Quaterniond rest = new Quaterniond().rotationTo(kind.solid().faces().getLast().normal(), toward);
         // Ivory / black: dark ink on a light body, so ink pixels are told apart by colour alone.
         RenderFrame frame = RenderFrame.EMPTY
-                .withDiceSet(DiceSetCatalogue.builtIn().find("02-ivory").orElseThrow())
+                .withDiceSet(DiceSets.builtIn().find("02-ivory").orElseThrow())
                 .withCamera(new Camera(new Vector3d(0, 60, 0.01), new Vector3d(), 32))
                 .withDice(List.of(new Die(kind, new Vector3d(), rest)));
         Still still = capture.take(renderer, frame).get(10, TimeUnit.SECONDS);
@@ -174,7 +174,7 @@ class DiceSceneTest {
     /** Draws one Die from close in front, in the default Dice Set. */
     private static Still dieWithGlow(Die die) throws Exception {
         RenderFrame frame = RenderFrame.EMPTY
-                .withDiceSet(DiceSetCatalogue.builtIn().fallback())
+                .withDiceSet(DiceSets.builtIn().fallback())
                 .withCamera(new Camera(new Vector3d(0, 25, 40), new Vector3d(), 32))
                 .withDice(List.of(die));
         return capture.take(renderer, frame).get(10, TimeUnit.SECONDS);

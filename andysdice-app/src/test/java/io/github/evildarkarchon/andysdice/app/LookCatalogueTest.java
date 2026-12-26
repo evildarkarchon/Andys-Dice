@@ -1,26 +1,56 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
+import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessMode;
+import java.nio.file.CopyOption;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileStore;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.nio.file.WatchService;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.FileAttributeView;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.UserPrincipalLookupService;
+import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Reading the Player Files (spec §3.3, §3.4, ADR-0009, ADR-0010): the {@code dicesets\} and {@code trays\} folders
- * of the data folder are read once, listed after the built-ins in file-name order, and a bad or clashing file is
- * skipped with its reason and a Notice. Pure: real files in a temp folder, no toolkit.
+ * The {@link LookCatalogue} adapter boundary (spec §3.3, §3.4, ADR-0009, ADR-0010): resolves {@link DiceSets#FOLDER}
+ * and {@link Trays#FOLDER} under the data folder, posts Notices for skipped Player Files and unreadable folders
+ * (without adding skipped-file rows for folder errors), logs {@code WARNING} and {@code INFO} summaries with Player
+ * File counts, and never modifies the Player's folders. Pure: real files in a temp folder, no toolkit.
  */
 class LookCatalogueTest {
 
@@ -37,11 +67,11 @@ class LookCatalogueTest {
     }
 
     private void diceSetFile(String fileName, String text) throws IOException {
-        write(LookCatalogue.DICE_SETS_FOLDER, fileName, text.getBytes(StandardCharsets.UTF_8));
+        write(DiceSets.FOLDER, fileName, text.getBytes(StandardCharsets.UTF_8));
     }
 
     private void trayFile(String fileName, String text) throws IOException {
-        write(LookCatalogue.TRAYS_FOLDER, fileName, text.getBytes(StandardCharsets.UTF_8));
+        write(Trays.FOLDER, fileName, text.getBytes(StandardCharsets.UTF_8));
     }
 
     private void write(String folder, String fileName, byte[] bytes) throws IOException {
@@ -49,168 +79,135 @@ class LookCatalogueTest {
         Files.write(data.resolve(folder).resolve(fileName), bytes);
     }
 
-    private static List<String> identities(List<DiceSet> sets) {
-        return sets.stream().map(DiceSet::identity).toList();
-    }
-
     @Test
-    void withNoPlayerFoldersOnlyTheBuiltInsAreListedAndNothingIsSkipped() {
-        LookCatalogue look = load();
+    void withNoPlayerFoldersOnlyTheBuiltInsAreLoadedNothingIsSkippedAndFoldersAreNotCreated() {
+        List<LogRecord> logged = new ArrayList<>();
+        LookCatalogue look = capturingLookCatalogueLog(logged, this::load);
 
-        assertThat(identities(look.diceSets().diceSets())).containsExactly("01-onyx", "02-ivory", "03-crimson",
-                "04-vortex-blue", "05-jade-marble", "06-speckled-stone", "07-pearl-violet", "08-steel", "09-gold",
-                "10-gunmetal", "11-smoke", "12-ruby", "13-emerald", "14-nebula");
-        assertThat(look.trays()).extracting(Tray::identity)
-                .containsExactly("01-green-felt", "02-leather-hexagon", "03-walnut-board");
-        assertThat(look.skippedDiceSets()).isEmpty();
-        assertThat(look.skippedTrays()).isEmpty();
+        assertThat(look.diceSets().all()).containsExactlyElementsOf(DiceSets.builtIn().all());
+        assertThat(look.trays().all()).containsExactlyElementsOf(Trays.builtIn().all());
+        assertThat(look.diceSets().skipped()).isEmpty();
+        assertThat(look.trays().skipped()).isEmpty();
+        assertThat(look.diceSets().folderError()).isEmpty();
+        assertThat(look.trays().folderError()).isEmpty();
         assertThat(notices).isEmpty();
         // Reading never makes the folders either: the app writes nothing there.
-        assertThat(data.resolve(LookCatalogue.DICE_SETS_FOLDER)).doesNotExist();
-        assertThat(data.resolve(LookCatalogue.TRAYS_FOLDER)).doesNotExist();
-    }
-
-    @Test
-    void playerDiceSetsComeAfterTheBuiltInsInFileNameOrderAndAreMarkedYours() throws IOException {
-        diceSetFile("brass.diceset", DICE_SET.formatted("Brass"));
-        diceSetFile("Amber.diceset", DICE_SET.formatted("Amber"));
-        diceSetFile("cobalt.diceset", DICE_SET.formatted("Cobalt"));
-
-        LookCatalogue look = load();
-
-        List<String> ids = identities(look.diceSets().diceSets());
-        assertThat(ids).hasSize(17).endsWith("14-nebula", "Amber", "brass", "cobalt");
-        assertThat(look.diceSets().find("brass")).get().extracting(DiceSet::name).isEqualTo("Brass");
-        assertThat(look.yours(look.diceSets().find("Amber").orElseThrow())).isTrue();
-        assertThat(look.yours(look.diceSets().fallback())).isFalse();
-        assertThat(notices).isEmpty();
-    }
-
-    @Test
-    void aBadDiceSetIsSkippedWithItsReasonAndANoticeWhileTheGoodOnesLoad() throws IOException {
-        diceSetFile("good.diceset", DICE_SET.formatted("Good"));
-        diceSetFile("no-format.diceset", "name = Lost\nbase = #ffffff\n");
-        diceSetFile("future.diceset", "format = 2\nname = Future\n");
-
-        LookCatalogue look = load();
-
-        assertThat(identities(look.diceSets().diceSets())).contains("good").doesNotContain("no-format", "future");
-        assertThat(look.skippedDiceSets()).extracting(LookCatalogue.Skipped::fileName)
-                .containsExactly("future.diceset", "no-format.diceset");
-        assertThat(look.skippedDiceSets().get(0).reason()).contains("newer");
-        assertThat(look.skippedDiceSets().get(1).reason()).contains("no format");
-        assertThat(notices).extracting(Notice::title)
-                .containsExactly("future.diceset was skipped", "no-format.diceset was skipped");
-        assertThat(notices.get(1).detail()).isEqualTo(look.skippedDiceSets().get(1).reason());
-    }
-
-    @Test
-    void aFileThatIsNotUtf8IsSkippedAsUnreadable() throws IOException {
-        // "name = caf" then a lone Latin-1 e-acute: not UTF-8.
-        write(LookCatalogue.DICE_SETS_FOLDER, "latin1.diceset",
-                new byte[] {'f', 'o', 'r', 'm', 'a', 't', '=', '1', '\n', 'n', 'a', 'm', 'e', '=', 'c', 'a', 'f',
-                    (byte) 0xe9, '\n'});
-
-        LookCatalogue look = load();
-
-        assertThat(look.skippedDiceSets()).singleElement().satisfies(skipped -> {
-            assertThat(skipped.fileName()).isEqualTo("latin1.diceset");
-            assertThat(skipped.reason()).isEqualTo("It isn't UTF-8 text.");
+        assertThat(data.resolve(DiceSets.FOLDER)).doesNotExist();
+        assertThat(data.resolve(Trays.FOLDER)).doesNotExist();
+        assertThat(logged).singleElement().satisfies(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.INFO);
+            assertThat(record.getMessage()).isEqualTo("Player Files: 0 Dice Sets and 0 Trays read, 0 skipped, from "
+                    + data);
         });
     }
 
     @Test
-    void aPlayerFileReusingABuiltInIdentityIsSkippedAndTheBuiltInStays() throws IOException {
-        diceSetFile("01-onyx.diceset", DICE_SET.formatted("Fake onyx"));
-        // On Windows these name the same file as the built-in would; a clash ignores case.
-        diceSetFile("02-IVORY.diceset", DICE_SET.formatted("Fake ivory"));
+    void resolvesDiceSetsAndTraysFoldersAndLogsPlayerFileCountsOnly() throws IOException {
+        diceSetFile("brass.diceset", DICE_SET.formatted("Brass"));
+        diceSetFile("Amber.diceset", DICE_SET.formatted("Amber"));
+        trayFile("my-oval.tray", TRAY.formatted("My oval"));
 
-        LookCatalogue look = load();
+        List<LogRecord> logged = new ArrayList<>();
+        LookCatalogue look = capturingLookCatalogueLog(logged, this::load);
 
-        assertThat(look.diceSets().diceSets()).hasSize(14);
-        assertThat(look.diceSets().find("01-onyx")).get().extracting(DiceSet::name).isEqualTo("Onyx / white");
-        assertThat(look.yours(look.diceSets().find("01-onyx").orElseThrow())).isFalse();
-        assertThat(look.skippedDiceSets()).extracting(LookCatalogue.Skipped::fileName)
-                .containsExactly("01-onyx.diceset", "02-IVORY.diceset");
-        assertThat(look.skippedDiceSets().getFirst().reason())
-                .isEqualTo("Its name, 01-onyx, is already a built-in Dice Set's.");
-        assertThat(notices).hasSize(2);
-    }
-
-    @Test
-    void twoPlayerFilesWhoseNamesDifferOnlyInCaseClashAndTheLaterIsSkipped() throws IOException {
-        diceSetFile("Opal.diceset", DICE_SET.formatted("Opal one"));
-        diceSetFile("opal.diceset", DICE_SET.formatted("Opal two"));
-        // A case-insensitive file system holds only one of them; then there is nothing to clash.
-        long files;
-        try (Stream<Path> listed = Files.list(data.resolve(LookCatalogue.DICE_SETS_FOLDER))) {
-            files = listed.count();
-        }
-
-        LookCatalogue look = load();
-
-        if (files == 2) {
-            assertThat(identities(look.diceSets().diceSets())).endsWith("Opal").doesNotContain("opal");
-            assertThat(look.skippedDiceSets()).singleElement().satisfies(skipped -> {
-                assertThat(skipped.fileName()).isEqualTo("opal.diceset");
-                assertThat(skipped.reason()).isEqualTo("Its name, opal, is already taken by Opal.diceset.");
-            });
-        } else {
-            assertThat(look.diceSets().diceSets()).hasSize(15);
-            assertThat(look.skippedDiceSets()).isEmpty();
-        }
-    }
-
-    @Test
-    void otherFilesAndFoldersInThePlayerFolderAreIgnored() throws IOException {
-        diceSetFile("notes.txt", "format = 1\n");
-        diceSetFile("backup.diceset.old", DICE_SET.formatted("Old"));
-        Files.createDirectories(data.resolve(LookCatalogue.DICE_SETS_FOLDER).resolve("folder.diceset"));
-        diceSetFile("Loud.DICESET", DICE_SET.formatted("Loud"));
-
-        LookCatalogue look = load();
-
-        // An upper-case extension is still a Dice Set file; its identity is the name before it.
-        assertThat(identities(look.diceSets().diceSets())).hasSize(15).endsWith("Loud");
-        assertThat(look.skippedDiceSets()).isEmpty();
+        assertThat(look.diceSets().all()).extracting(DiceSet::identity)
+                .hasSize(16)
+                .endsWith("14-nebula", "Amber", "brass");
+        assertThat(look.diceSets().isPlayerFile(look.diceSets().find("Amber").orElseThrow())).isTrue();
+        assertThat(look.diceSets().isPlayerFile(look.diceSets().fallback())).isFalse();
+        assertThat(look.trays().all()).extracting(Tray::identity)
+                .containsExactly("01-green-felt", "02-leather-hexagon", "03-walnut-board", "my-oval");
+        assertThat(look.trays().isPlayerFile(look.trays().find("my-oval").orElseThrow())).isTrue();
+        assertThat(look.trays().isPlayerFile(look.trays().fallback())).isFalse();
         assertThat(notices).isEmpty();
+        // Summary counts Player Files read (2 and 1), not built-ins (14 and 3).
+        assertThat(logged).singleElement().satisfies(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.INFO);
+            assertThat(record.getMessage()).isEqualTo("Player Files: 2 Dice Sets and 1 Trays read, 0 skipped, from "
+                    + data);
+        });
     }
 
     @Test
-    void playerTraysComeAfterTheBuiltInsAndABadOrClashingOneIsSkipped() throws IOException {
-        trayFile("zz-oval.tray", TRAY.formatted("Oval"));
-        trayFile("a-oval.tray", TRAY.formatted("A oval"));
+    void skippedDiceSetAndTrayPlayerFilesPostMatchingNoticesAndUpdateSummaryCounts() throws IOException {
+        diceSetFile("good.diceset", DICE_SET.formatted("Good"));
+        diceSetFile("no-format.diceset", "name = Lost\nbase = #ffffff\n");
+        diceSetFile("future.diceset", "format = 2\nname = Future\n");
         trayFile("01-green-felt.tray", TRAY.formatted("Fake felt"));
-        trayFile("broken.tray", "name = Broken\n");
+        trayFile("broken.tray", "format =   \nname = Broken\n");
 
-        LookCatalogue look = load();
+        List<LogRecord> logged = new ArrayList<>();
+        LookCatalogue look = capturingLookCatalogueLog(logged, this::load);
 
-        assertThat(look.trays()).extracting(Tray::identity).containsExactly("01-green-felt", "02-leather-hexagon",
-                "03-walnut-board", "a-oval", "zz-oval");
-        assertThat(look.trays().getFirst().name()).isEqualTo("Green felt");
-        assertThat(look.yours(look.trays().get(3))).isTrue();
-        assertThat(look.yours(look.trays().getFirst())).isFalse();
-        assertThat(look.skippedTrays()).extracting(LookCatalogue.Skipped::fileName)
+        assertThat(look.diceSets().skipped()).extracting(Catalogue.Skipped::fileName)
+                .containsExactly("future.diceset", "no-format.diceset");
+        assertThat(look.trays().skipped()).extracting(Catalogue.Skipped::fileName)
                 .containsExactly("01-green-felt.tray", "broken.tray");
-        assertThat(look.skippedTrays().getFirst().reason())
-                .isEqualTo("Its name, 01-green-felt, is already a built-in Tray's.");
-        assertThat(look.skippedDiceSets()).isEmpty();
-        assertThat(notices).extracting(Notice::title)
-                .containsExactly("01-green-felt.tray was skipped", "broken.tray was skipped");
+        assertThat(notices).containsExactly(
+                new Notice("future.diceset was skipped", look.diceSets().skipped().get(0).reason()),
+                new Notice("no-format.diceset was skipped", look.diceSets().skipped().get(1).reason()),
+                new Notice("01-green-felt.tray was skipped", look.trays().skipped().get(0).reason()),
+                new Notice("broken.tray was skipped", look.trays().skipped().get(1).reason()));
+        assertThat(logged).singleElement().satisfies(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.INFO);
+            assertThat(record.getMessage()).isEqualTo("Player Files: 1 Dice Sets and 0 Trays read, 4 skipped, from "
+                    + data);
+        });
     }
 
     @Test
-    void aMissingChoiceFallsBackToOnyxAndTheDefaultTray() throws IOException {
-        diceSetFile("mine.diceset", DICE_SET.formatted("Mine"));
-        trayFile("mine.tray", TRAY.formatted("Mine"));
+    void unreadableFolderPostsNoticeOnlyWarningLogsCauseAndKeepsBuiltInsAndOtherFolderUsable() throws IOException {
+        Files.createDirectories(data.resolve(DiceSets.FOLDER));
+        trayFile("my-oval.tray", TRAY.formatted("My oval"));
+        IOException failure = new IOException("Access is denied");
+        Path wrapped = failingListFolders(data, Map.of(DiceSets.FOLDER, failure));
 
-        LookCatalogue look = load();
+        List<LogRecord> logged = new ArrayList<>();
+        LookCatalogue look = capturingLookCatalogueLog(logged, () -> LookCatalogue.load(wrapped, notices::add));
 
-        assertThat(look.diceSet("gone").identity()).isEqualTo("01-onyx");
-        assertThat(look.tray("gone").identity()).isEqualTo("01-green-felt");
-        assertThat(look.diceSet("mine").name()).isEqualTo("Mine");
-        assertThat(look.tray("mine").name()).isEqualTo("Mine");
-        assertThat(look.diceSet("12-ruby").identity()).isEqualTo("12-ruby");
+        assertThat(look.diceSets().all()).containsExactlyElementsOf(DiceSets.builtIn().all());
+        assertThat(look.diceSets().skipped()).isEmpty();
+        assertThat(look.diceSets().folderError()).isPresent().get().satisfies(error -> {
+            assertThat(error.folder().getFileName().toString()).isEqualTo(DiceSets.FOLDER);
+            assertThat(error.cause()).isSameAs(failure);
+        });
+        assertThat(look.trays().all()).extracting(Tray::identity)
+                .containsExactly("01-green-felt", "02-leather-hexagon", "03-walnut-board", "my-oval");
+        assertThat(look.trays().folderError()).isEmpty();
+        assertThat(notices).containsExactly(new Notice("The dicesets folder couldn't be read",
+                "None of its files were loaded: Access is denied."));
+        assertThat(logged).anySatisfy(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(record.getMessage())
+                    .isEqualTo("The folder " + data.resolve(DiceSets.FOLDER) + " couldn't be listed");
+            assertThat(record.getThrown()).isSameAs(failure);
+        });
+        assertThat(logged).anySatisfy(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.INFO);
+            assertThat(record.getMessage()).isEqualTo("Player Files: 0 Dice Sets and 1 Trays read, 0 skipped, from "
+                    + data);
+        });
+    }
+
+    @Test
+    void unreadableFoldersPostNoticeOnlyWarningsWithCleanFallbackWhenCauseMessageIsNullOrBlank() throws IOException {
+        Files.createDirectories(data.resolve(DiceSets.FOLDER));
+        Files.createDirectories(data.resolve(Trays.FOLDER));
+        Path wrapped = failingListFolders(data, Map.of(
+                DiceSets.FOLDER, new IOException(),
+                Trays.FOLDER, new IOException("   ")));
+
+        LookCatalogue look = LookCatalogue.load(wrapped, notices::add);
+
+        assertThat(look.diceSets().all()).containsExactlyElementsOf(DiceSets.builtIn().all());
+        assertThat(look.trays().all()).containsExactlyElementsOf(Trays.builtIn().all());
+        assertThat(look.diceSets().skipped()).isEmpty();
+        assertThat(look.trays().skipped()).isEmpty();
+        assertThat(look.diceSets().folderError()).isPresent();
+        assertThat(look.trays().folderError()).isPresent();
+        assertThat(notices).containsExactly(
+                new Notice("The dicesets folder couldn't be read", "None of its files were loaded: it can't be read."),
+                new Notice("The trays folder couldn't be read", "None of its files were loaded: it can't be read."));
     }
 
     @Test
@@ -219,7 +216,7 @@ class LookCatalogueTest {
         diceSetFile("bad.diceset", "nothing here\n");
         trayFile("good.tray", TRAY.formatted("Good"));
         FileTime old = FileTime.fromMillis(1_000_000_000_000L);
-        for (String folder : List.of(LookCatalogue.DICE_SETS_FOLDER, LookCatalogue.TRAYS_FOLDER)) {
+        for (String folder : List.of(DiceSets.FOLDER, Trays.FOLDER)) {
             try (Stream<Path> files = Files.list(data.resolve(folder))) {
                 for (Path file : files.toList()) {
                     Files.setLastModifiedTime(file, old);
@@ -233,6 +230,39 @@ class LookCatalogueTest {
         assertThat(snapshot()).isEqualTo(before);
     }
 
+    @Test
+    void rejectsNullArguments() {
+        assertThatNullPointerException().isThrownBy(() -> new LookCatalogue(null, Trays.builtIn()));
+        assertThatNullPointerException().isThrownBy(() -> new LookCatalogue(DiceSets.builtIn(), null));
+        assertThatNullPointerException().isThrownBy(() -> LookCatalogue.load(null, notices::add));
+        assertThatNullPointerException().isThrownBy(() -> LookCatalogue.load(data, null));
+    }
+
+    /** Captures JUL records emitted by {@link LookCatalogue}'s logger while running {@code action}. */
+    private static <T> T capturingLookCatalogueLog(List<LogRecord> sink, Supplier<T> action) {
+        Logger logger = Logger.getLogger(LookCatalogue.class.getName());
+        List<LogRecord> captured = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                captured.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        logger.addHandler(handler);
+        try {
+            return action.get();
+        } finally {
+            logger.removeHandler(handler);
+            sink.addAll(captured);
+        }
+    }
+
     /** Every file under the data folder, with its modification time and bytes. */
     private Map<Path, String> snapshot() throws IOException {
         Map<Path, String> files = new TreeMap<>();
@@ -243,5 +273,115 @@ class LookCatalogueTest {
             }
         }
         return files;
+    }
+
+    private static final BasicFileAttributes DIRECTORY_ATTRIBUTES = (BasicFileAttributes) Proxy.newProxyInstance(
+            LookCatalogueTest.class.getClassLoader(),
+            new Class<?>[] {BasicFileAttributes.class},
+            (_, method, _) -> switch (method.getName()) {
+                case "isDirectory" -> true;
+                case "isRegularFile" -> false;
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+
+    /**
+     * Wraps {@code root} so resolving a named direct child returns a {@link Path} whose {@link Files#list(Path)}
+     * throws the given {@link IOException} deterministically on Windows and Linux without touching OS directory
+     * permissions; unresolved siblings stay on the host file system directly.
+     */
+    private static Path failingListFolders(Path root, Map<String, IOException> failuresByChildName) {
+        return (Path) Proxy.newProxyInstance(
+                LookCatalogueTest.class.getClassLoader(),
+                new Class<?>[] {Path.class},
+                (_, method, args) -> {
+                    if ("resolve".equals(method.getName()) && args != null && args.length == 1
+                            && args[0] instanceof String child && failuresByChildName.containsKey(child)) {
+                        return unreadableFolder(root.resolve(child), failuresByChildName.get(child));
+                    }
+                    try {
+                        return method.invoke(root, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
+    private static Path unreadableFolder(Path real, IOException error) {
+        FileSystem fs = new UnreadableFolderFileSystem(error);
+        return (Path) Proxy.newProxyInstance(
+                LookCatalogueTest.class.getClassLoader(),
+                new Class<?>[] {Path.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getFileSystem" -> fs;
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> {
+                        try {
+                            yield method.invoke(real, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    }
+                });
+    }
+
+    private static final class UnreadableFolderFileSystem extends FileSystem {
+
+        private final FileSystemProvider provider;
+
+        UnreadableFolderFileSystem(IOException listError) {
+            this.provider = new UnreadableFolderProvider(listError);
+        }
+
+        @Override public FileSystemProvider provider() { return provider; }
+        @Override public void close() {}
+        @Override public boolean isOpen() { return true; }
+        @Override public boolean isReadOnly() { return true; }
+        @Override public String getSeparator() { return "/"; }
+        @Override public Iterable<Path> getRootDirectories() { return List.of(); }
+        @Override public Iterable<FileStore> getFileStores() { return List.of(); }
+        @Override public Set<String> supportedFileAttributeViews() { return Set.of("basic"); }
+        @Override public Path getPath(String f, String... m) { throw new UnsupportedOperationException(); }
+        @Override public PathMatcher getPathMatcher(String s) { throw new UnsupportedOperationException(); }
+        @Override public UserPrincipalLookupService getUserPrincipalLookupService() { throw new UnsupportedOperationException(); }
+        @Override public WatchService newWatchService() { throw new UnsupportedOperationException(); }
+    }
+
+    private static final class UnreadableFolderProvider extends FileSystemProvider {
+
+        private final IOException listError;
+
+        UnreadableFolderProvider(IOException listError) {
+            this.listError = listError;
+        }
+
+        @Override public String getScheme() { return "unreadable"; }
+
+        @Override
+        public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
+                throws IOException {
+            throw listError;
+        }
+
+        @Override
+        public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) {
+            return type.cast(DIRECTORY_ATTRIBUTES);
+        }
+
+        @Override public FileSystem newFileSystem(URI u, Map<String, ?> e) { throw new UnsupportedOperationException(); }
+        @Override public FileSystem getFileSystem(URI u) { throw new UnsupportedOperationException(); }
+        @Override public Path getPath(URI u) { throw new UnsupportedOperationException(); }
+        @Override public SeekableByteChannel newByteChannel(Path p, Set<? extends OpenOption> o, FileAttribute<?>... a) { throw new UnsupportedOperationException(); }
+        @Override public void createDirectory(Path d, FileAttribute<?>... a) { throw new UnsupportedOperationException(); }
+        @Override public void delete(Path p) { throw new UnsupportedOperationException(); }
+        @Override public void copy(Path s, Path t, CopyOption... o) { throw new UnsupportedOperationException(); }
+        @Override public void move(Path s, Path t, CopyOption... o) { throw new UnsupportedOperationException(); }
+        @Override public boolean isSameFile(Path a, Path b) { return a.equals(b); }
+        @Override public boolean isHidden(Path p) { return false; }
+        @Override public FileStore getFileStore(Path p) { throw new UnsupportedOperationException(); }
+        @Override public void checkAccess(Path p, AccessMode... m) { throw new UnsupportedOperationException(); }
+        @Override public <V extends FileAttributeView> V getFileAttributeView(Path p, Class<V> t, LinkOption... o) { return null; }
+        @Override public Map<String, Object> readAttributes(Path p, String a, LinkOption... o) { throw new UnsupportedOperationException(); }
+        @Override public void setAttribute(Path p, String a, Object v, LinkOption... o) { throw new UnsupportedOperationException(); }
     }
 }
