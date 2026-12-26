@@ -8,7 +8,7 @@ import io.github.evildarkarchon.andysdice.core.geometry.UpFace;
 import io.github.evildarkarchon.andysdice.core.planner.PlannedThrow;
 import io.github.evildarkarchon.andysdice.core.planner.ThrowKind;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.physics.PhysicsWorker;
 import io.github.evildarkarchon.andysdice.render.Die;
 import io.github.evildarkarchon.andysdice.render.camera.Framing;
@@ -128,7 +128,7 @@ class WalkingSkeletonTest {
             assertThat(HeadlessUiTest.fromFx(() -> glTray.camera().camera())).isEqualTo(
                     HeadlessUiTest.fromFx(() -> {
                         Bounds laidOut = glTray.node().getLayoutBounds();
-                        return Framing.of(BuiltInTrays.defaultTray().geometry())
+                        return Framing.of(Trays.builtIn().fallback().geometry())
                                 .resting(chain.diceAt(rest + 1), laidOut.getWidth() / laidOut.getHeight()).camera();
                     }));
 

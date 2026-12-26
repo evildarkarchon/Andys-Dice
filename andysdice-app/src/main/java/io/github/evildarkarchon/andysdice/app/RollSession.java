@@ -2,7 +2,7 @@ package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
 import io.github.evildarkarchon.andysdice.core.playback.PlaybackClock;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.sound.SoundOutput;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -228,14 +228,14 @@ final class RollSession implements AutoCloseable {
                 SettingsStore settings = new SettingsStore(persistence);
 
                 // 3. Create RollController with playback clock, Pulses, physics, Platform::runLater,
-                // FaceValueGenerator and Release generator from Generators, BuiltInTrays.defaultTray(), tray, and
+                // FaceValueGenerator and Release generator from Generators, Trays.builtIn().fallback(), tray, and
                 // FailureGuard.
                 Pulses pulses = adapters.resolvePulses(clock);
                 Generators generators = adapters.resolveGenerators();
                 Clock wallClock = adapters.resolveWallClock();
                 RollController controller = new RollController(clock, pulses, physics,
                         Platform::runLater, new FaceValueGenerator(generators.faceValues()), generators.releases(),
-                        BuiltInTrays.defaultTray(), tray, failures);
+                        Trays.builtIn().fallback(), tray, failures);
 
                 // 4. Attach session to tray before any Roll can be submitted.
                 tray.attachSession(() -> !controller.state().underWay(), notices::post);
@@ -314,7 +314,7 @@ final class RollSession implements AutoCloseable {
     /**
      * Immutable overrides for real multi-adapter seams ({@link Pulses}, {@link Generators}, wall {@link Clock}, and
      * sound output via {@link #withSound(Clatter.Starter)}). Single-adapter internals ({@code Platform::runLater},
-     * {@link BuiltInTrays#defaultTray()}, and {@link Notices}) remain internal to {@link RollSession}.
+     * the fallback of {@link Trays#builtIn()}, and {@link Notices}) remain internal to {@link RollSession}.
      */
     static final class Adapters {
 

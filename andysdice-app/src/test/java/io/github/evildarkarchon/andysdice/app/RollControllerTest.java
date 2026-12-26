@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
 import io.github.evildarkarchon.andysdice.core.expression.ParseError;
 import io.github.evildarkarchon.andysdice.core.expression.Span;
 import io.github.evildarkarchon.andysdice.core.facevalue.FaceValueGenerator;
@@ -25,8 +25,8 @@ import io.github.evildarkarchon.andysdice.core.simulation.Recording;
 import io.github.evildarkarchon.andysdice.core.simulation.Release;
 import io.github.evildarkarchon.andysdice.core.simulation.TrayGeometry;
 import io.github.evildarkarchon.andysdice.core.simulation.Vector3;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.Die;
 import io.github.evildarkarchon.andysdice.render.LightRig;
 import io.github.evildarkarchon.andysdice.render.Look;
@@ -134,7 +134,7 @@ class RollControllerTest {
 
     /** A controller whose Face Value generator draws exactly these values, throwing into the default Tray. */
     private RollController controller(ScriptedRandom faces) {
-        return controller(faces, BuiltInTrays.defaultTray());
+        return controller(faces, Trays.builtIn().fallback());
     }
 
     /** A controller whose Face Value generator draws exactly these values, throwing into a given Tray. */
@@ -153,8 +153,8 @@ class RollControllerTest {
 
     @Test
     void theDiceAreThrownIntoTheChosenTraysShapeAndMaterials() {
-        Tray walnut = BuiltInTrays.find("03-walnut-board").orElseThrow();
-        Tray hexagon = BuiltInTrays.find("02-leather-hexagon").orElseThrow();
+        Tray walnut = Trays.builtIn().find("03-walnut-board").orElseThrow();
+        Tray hexagon = Trays.builtIn().find("02-leather-hexagon").orElseThrow();
         RollController intoWalnut = controller(new ScriptedRandom(4), walnut);
 
         intoWalnut.roll(valid("1d6"));
@@ -189,7 +189,7 @@ class RollControllerTest {
         assertThat(simulator.requests).hasSize(3);
         ChainPlayback chain = tray.chains.getFirst();
         assertThat(chain.plan().throwChain().getFirst().attempts()).isEqualTo(3);
-        TrayGeometry geometry = BuiltInTrays.defaultTray().geometry();
+        TrayGeometry geometry = Trays.builtIn().fallback().geometry();
         for (double t = 0; t <= chain.restTime() + FRAME; t += FRAME) {
             for (Die die : chain.diceAt(t)) {
                 // Drawn in mm; the Tray's outline is in cm.
@@ -576,7 +576,7 @@ class RollControllerTest {
     @Test
     void constructorRejectsNullFailureGuard() {
         assertThatNullPointerException().isThrownBy(() -> new RollController(clock, pulses, physics, Runnable::run,
-                new FaceValueGenerator(new ScriptedRandom(4)), new SplittableRandom(1), BuiltInTrays.defaultTray(),
+                new FaceValueGenerator(new ScriptedRandom(4)), new SplittableRandom(1), Trays.builtIn().fallback(),
                 tray, null));
     }
 
@@ -622,7 +622,7 @@ class RollControllerTest {
         RollController.PhysicsJobs throwingPhysics = job -> {
             throw new RejectedExecutionException("physics worker closed");
         };
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), throwingPhysics,
+        RollController controller = controller(new ScriptedRandom(4), Trays.builtIn().fallback(), throwingPhysics,
                 fxQueue::add);
         controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
         controller.addStateListener(RollState.statusChanges(s -> {
@@ -652,7 +652,7 @@ class RollControllerTest {
             }
             return physics.submit(job);
         };
-        RollController controller = controller(new ScriptedRandom(4, 2), BuiltInTrays.defaultTray(), failingOnSecond,
+        RollController controller = controller(new ScriptedRandom(4, 2), Trays.builtIn().fallback(), failingOnSecond,
                 Runnable::run);
         controller.roll(valid("1d6"));
         physics.finish();
@@ -669,7 +669,7 @@ class RollControllerTest {
     @Test
     void aNullFutureReturnedFromSubmitLosesTheRollAndReportsToFailureGuard() {
         RollController.PhysicsJobs nullFuturePhysics = job -> null;
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), nullFuturePhysics,
+        RollController controller = controller(new ScriptedRandom(4), Trays.builtIn().fallback(), nullFuturePhysics,
                 Runnable::run);
 
         controller.roll(valid("1d6"));
@@ -705,7 +705,7 @@ class RollControllerTest {
     @Test
     void aSecondaryPhysicsFailureAfterAbandonIsStillReportedWithoutReplacingTheFirstFailure() {
         CompletableFuture<RollPlan> pending = new CompletableFuture<>();
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
+        RollController controller = controller(new ScriptedRandom(4), Trays.builtIn().fallback(), job -> pending,
                 Runnable::run);
         controller.roll(valid("1d6"));
         failures.report(FailureGuard.RENDER_THREAD, new IllegalStateException("GPU lost"));
@@ -732,7 +732,7 @@ class RollControllerTest {
     void anImpossiblePlanArrivingAfterAbandonIsStillReportedToFailureGuard(
             String label, RollPlan plan, List<String> expectedCauseParts) {
         CompletableFuture<RollPlan> pending = new CompletableFuture<>();
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
+        RollController controller = controller(new ScriptedRandom(4), Trays.builtIn().fallback(), job -> pending,
                 Runnable::run);
         controller.roll(valid("1d6"));
         controller.abandon();
@@ -748,7 +748,7 @@ class RollControllerTest {
     }
 
     private RollController startPendingRollWithQueuedAndWaitingLook(CompletableFuture<RollPlan> pending) {
-        RollController controller = controller(new ScriptedRandom(4), BuiltInTrays.defaultTray(), job -> pending,
+        RollController controller = controller(new ScriptedRandom(4), Trays.builtIn().fallback(), job -> pending,
                 Runnable::run);
         controller.setLook(new Look(ONYX, FELT, LightRig.STUDIO));
         controller.roll(valid("1d6"));
@@ -1298,7 +1298,7 @@ class RollControllerTest {
             }
         };
         RollController controller = new RollController(clock, logged, physics, Runnable::run,
-                new FaceValueGenerator(new ScriptedRandom(4)), new SplittableRandom(1), BuiltInTrays.defaultTray(),
+                new FaceValueGenerator(new ScriptedRandom(4)), new SplittableRandom(1), Trays.builtIn().fallback(),
                 tray, failures);
         controller.addStateListener(published::add);
         controller.roll(valid("1d6"));
@@ -1413,11 +1413,11 @@ class RollControllerTest {
 
     // The mid-Roll Look rule (spec §3.2 "Look tab"): a Tray picked while Dice move appears once they rest.
 
-    private static final Tray FELT = BuiltInTrays.defaultTray();
-    private static final Tray HEXAGON = BuiltInTrays.find("02-leather-hexagon").orElseThrow();
-    private static final Tray WALNUT = BuiltInTrays.find("03-walnut-board").orElseThrow();
-    private static final DiceSet ONYX = DiceSetCatalogue.builtIn().find("01-onyx").orElseThrow();
-    private static final DiceSet RUBY = DiceSetCatalogue.builtIn().find("12-ruby").orElseThrow();
+    private static final Tray FELT = Trays.builtIn().fallback();
+    private static final Tray HEXAGON = Trays.builtIn().find("02-leather-hexagon").orElseThrow();
+    private static final Tray WALNUT = Trays.builtIn().find("03-walnut-board").orElseThrow();
+    private static final DiceSet ONYX = DiceSets.builtIn().find("01-onyx").orElseThrow();
+    private static final DiceSet RUBY = DiceSets.builtIn().find("12-ruby").orElseThrow();
 
     @Test
     void aLookPickedWithNoRollUnderWayIsShownWholeAtOnceAndTheNextRollIsThrownIntoItsTray() {

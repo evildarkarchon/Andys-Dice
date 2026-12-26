@@ -1,10 +1,11 @@
 package io.github.evildarkarchon.andysdice.app;
 
 import io.github.evildarkarchon.andysdice.core.diceset.DiceSet;
-import io.github.evildarkarchon.andysdice.core.diceset.DiceSetCatalogue;
+import io.github.evildarkarchon.andysdice.core.diceset.DiceSets;
+import io.github.evildarkarchon.andysdice.core.look.Catalogue;
 import io.github.evildarkarchon.andysdice.core.look.SrgbColour;
-import io.github.evildarkarchon.andysdice.core.tray.BuiltInTrays;
 import io.github.evildarkarchon.andysdice.core.tray.Tray;
+import io.github.evildarkarchon.andysdice.core.tray.Trays;
 import io.github.evildarkarchon.andysdice.render.LightRig;
 import io.github.evildarkarchon.andysdice.render.Look;
 import java.nio.charset.StandardCharsets;
@@ -55,10 +56,10 @@ final class LookTab {
 
     /** The chosen Dice Set's identity; a missing one falls back to Onyx (ADR-0009). */
     static final Setting<String> DICE_SET =
-            Setting.text("look.diceSet", DiceSetCatalogue.builtIn().fallback().identity());
+            Setting.text("look.diceSet", DiceSets.builtIn().fallback().identity());
 
     /** The chosen Tray's identity; a missing one falls back to green felt (ADR-0010). */
-    static final Setting<String> TRAY = Setting.text("look.tray", BuiltInTrays.DEFAULT_IDENTITY);
+    static final Setting<String> TRAY = Setting.text("look.tray", Trays.builtIn().fallback().identity());
 
     /** The chosen Light Rig, by its constant's name; an unknown one falls back to Studio (ADR-0010). */
     static final Setting<LightRig> LIGHT_RIG = Setting.choice("look.lightRig", LightRig.class, LightRig.DEFAULT);
@@ -107,22 +108,22 @@ final class LookTab {
         this.catalogue = Objects.requireNonNull(catalogue, "catalogue");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.show = Objects.requireNonNull(show, "show");
-        look = new Look(catalogue.diceSet(settings.get(DICE_SET)), catalogue.tray(settings.get(TRAY)),
-                settings.get(LIGHT_RIG));
+        look = new Look(catalogue.diceSets().choose(settings.get(DICE_SET)),
+                catalogue.trays().choose(settings.get(TRAY)), settings.get(LIGHT_RIG));
 
         GridPane grid = new GridPane();
         grid.getStyleClass().add("swatch-grid");
-        List<DiceSet> sets = catalogue.diceSets().diceSets();
+        List<DiceSet> sets = catalogue.diceSets().all();
         for (int i = 0; i < sets.size(); i++) {
             Button swatch = swatch(sets.get(i));
             diceSetButtons.add(swatch);
             grid.add(swatch, i % SWATCH_COLUMNS, i / SWATCH_COLUMNS);
         }
         moveWithArrows(grid, diceSetButtons, SWATCH_COLUMNS);
-        diceSetSection = section("Dice Set", grid, catalogue.skippedDiceSets(), skippedDiceSetRows);
+        diceSetSection = section("Dice Set", grid, catalogue.diceSets().skipped(), skippedDiceSetRows);
 
-        VBox trayList = list(catalogue.trays(), this::trayRow, trayButtons);
-        traySection = section("Tray", trayList, catalogue.skippedTrays(), skippedTrayRows);
+        VBox trayList = list(catalogue.trays().all(), this::trayRow, trayButtons);
+        traySection = section("Tray", trayList, catalogue.trays().skipped(), skippedTrayRows);
 
         VBox rigList = list(List.of(LightRig.values()), this::lightRigRow, lightRigButtons);
         lightRigSection = section("Light Rig", rigList, List.of(), new ArrayList<>());
@@ -204,17 +205,29 @@ final class LookTab {
         return List.copyOf(skippedTrayRows);
     }
 
-    /** @return the Dice Set section: heading, swatch grid, skipped files */
+    /**
+     * Returns the Dice Set section.
+     *
+     * @return the Dice Set section: heading, swatch grid, skipped files
+     */
     Node diceSetSection() {
         return diceSetSection;
     }
 
-    /** @return the Tray section: heading, list, skipped files */
+    /**
+     * Returns the Tray section.
+     *
+     * @return the Tray section: heading, list, skipped files
+     */
     Node traySection() {
         return traySection;
     }
 
-    /** @return the Light Rig section: heading and list */
+    /**
+     * Returns the Light Rig section.
+     *
+     * @return the Light Rig section: heading and list
+     */
     Node lightRigSection() {
         return lightRigSection;
     }
@@ -267,13 +280,13 @@ final class LookTab {
     }
 
     /** A section: its heading, its choices, and below them the files skipped from it, if any. */
-    private static VBox section(String heading, Node choices, List<LookCatalogue.Skipped> skipped,
+    private static VBox section(String heading, Node choices, List<Catalogue.Skipped> skipped,
             List<Label> rows) {
         Label title = new Label(heading);
         title.getStyleClass().add("look-heading");
         VBox section = new VBox(title, choices);
         section.getStyleClass().add("look-section");
-        for (LookCatalogue.Skipped file : skipped) {
+        for (Catalogue.Skipped file : skipped) {
             Label row = new Label(file.fileName() + ": " + file.reason(), Icons.warning());
             row.getStyleClass().add("skipped-file");
             row.setWrapText(true);
@@ -357,7 +370,7 @@ final class LookTab {
         name.setMaxHeight(NAME_HEIGHT);
         VBox tile = new VBox(3, picture, name);
         tile.setAlignment(Pos.TOP_CENTER);
-        if (catalogue.yours(set)) {
+        if (catalogue.diceSets().isPlayerFile(set)) {
             tile.getChildren().add(yours());
         }
         Button swatch = new Button();
@@ -388,7 +401,7 @@ final class LookTab {
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox row = new HBox(8, picture, name, gap);
         row.setAlignment(Pos.CENTER_LEFT);
-        if (catalogue.yours(tray)) {
+        if (catalogue.trays().isPlayerFile(tray)) {
             row.getChildren().add(yours());
         }
         Button button = new Button();
@@ -444,16 +457,16 @@ final class LookTab {
 
     /** Marks the chosen entry of each section, for the eye, the screen reader and the Tab key. */
     private void markPicked() {
-        List<DiceSet> sets = catalogue.diceSets().diceSets();
+        List<DiceSet> sets = catalogue.diceSets().all();
         for (int i = 0; i < sets.size(); i++) {
             DiceSet set = sets.get(i);
-            mark(diceSetButtons.get(i), "Dice Set " + set.name(), catalogue.yours(set),
+            mark(diceSetButtons.get(i), "Dice Set " + set.name(), catalogue.diceSets().isPlayerFile(set),
                     set.identity().equals(look.diceSet().identity()));
         }
-        List<Tray> trays = catalogue.trays();
+        List<Tray> trays = catalogue.trays().all();
         for (int i = 0; i < trays.size(); i++) {
             Tray tray = trays.get(i);
-            mark(trayButtons.get(i), "Tray " + tray.name(), catalogue.yours(tray),
+            mark(trayButtons.get(i), "Tray " + tray.name(), catalogue.trays().isPlayerFile(tray),
                     tray.identity().equals(look.tray().identity()));
         }
         LightRig[] rigs = LightRig.values();
