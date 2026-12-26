@@ -3,6 +3,10 @@ package io.github.evildarkarchon.andysdice.render;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.evildarkarchon.andysdice.render.camera.CameraPose;
+import io.github.evildarkarchon.andysdice.render.camera.CameraScript;
+import io.github.evildarkarchon.andysdice.render.camera.Framing;
+import io.github.evildarkarchon.andysdice.render.camera.TrayCamera;
 import java.lang.foreign.MemorySegment;
 import java.lang.module.ModuleDescriptor;
 import java.lang.reflect.Method;
@@ -12,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.function.DoubleConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -70,25 +75,22 @@ class RenderModuleTest {
     }
 
     @Test
-    void exportsOnlyTheFifteenPublicTypes() throws Exception {
-        Path classesRoot = Path.of(DiceRenderer.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        Path packageDir = classesRoot.resolve("io/github/evildarkarchon/andysdice/render");
-        List<Class<?>> publicTypes = new ArrayList<>();
-        try (Stream<Path> entries = Files.list(packageDir)) {
-            for (Path entry : entries.toList()) {
-                String fileName = entry.getFileName().toString();
-                if (!fileName.endsWith(".class") || fileName.contains("$")) {
-                    continue;
-                }
-                String className = "io.github.evildarkarchon.andysdice.render."
-                        + fileName.substring(0, fileName.length() - ".class".length());
-                Class<?> type = Class.forName(className);
-                if (Modifier.isPublic(type.getModifiers())) {
-                    publicTypes.add(type);
-                }
-            }
-        }
-        assertThat(publicTypes).containsExactlyInAnyOrder(
+    void exportsOnlyRenderAndRenderCameraPackages() {
+        Set<String> exports = MODULE.getDescriptor().exports().stream()
+                .map(ModuleDescriptor.Exports::source)
+                .collect(Collectors.toSet());
+        assertThat(exports).containsExactlyInAnyOrder(
+                "io.github.evildarkarchon.andysdice.render",
+                "io.github.evildarkarchon.andysdice.render.camera");
+        assertThat(MODULE.getPackages()).contains(
+                "io.github.evildarkarchon.andysdice.render.mesh",
+                "io.github.evildarkarchon.andysdice.render.numerals",
+                "io.github.evildarkarchon.andysdice.render.tray");
+    }
+
+    @Test
+    void exportsOnlyTheFourteenPublicTypesInRender() throws Exception {
+        assertThat(publicTypesIn("io.github.evildarkarchon.andysdice.render")).containsExactlyInAnyOrder(
                 DiceRenderer.class,
                 RenderFrame.class,
                 Die.class,
@@ -102,8 +104,36 @@ class RenderModuleTest {
                 GlContextLostException.class,
                 ThrowPlayback.class,
                 Pickup.class,
-                GpuBench.class,
-                Gallery.class);
+                GpuBench.class);
+    }
+
+    @Test
+    void exportsOnlyTheFourPublicTypesInRenderCamera() throws Exception {
+        assertThat(publicTypesIn("io.github.evildarkarchon.andysdice.render.camera")).containsExactlyInAnyOrder(
+                CameraPose.class,
+                CameraScript.class,
+                Framing.class,
+                TrayCamera.class);
+    }
+
+    private static List<Class<?>> publicTypesIn(String packageName) throws Exception {
+        Path classesRoot = Path.of(DiceRenderer.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path packageDir = classesRoot.resolve(packageName.replace('.', '/'));
+        List<Class<?>> publicTypes = new ArrayList<>();
+        try (Stream<Path> entries = Files.list(packageDir)) {
+            for (Path entry : entries.toList()) {
+                String fileName = entry.getFileName().toString();
+                if (!fileName.endsWith(".class") || fileName.contains("$")) {
+                    continue;
+                }
+                String className = packageName + "." + fileName.substring(0, fileName.length() - ".class".length());
+                Class<?> type = Class.forName(className);
+                if (Modifier.isPublic(type.getModifiers())) {
+                    publicTypes.add(type);
+                }
+            }
+        }
+        return publicTypes;
     }
 
     @Test
@@ -157,13 +187,12 @@ class RenderModuleTest {
     }
 
     @Test
-    void frameViewDoesNotExposeTransportPublicly() {
+    void frameViewExposesOnlyItsTwoPublicMethods() {
         List<String> publicMethodNames = Arrays.stream(FrameView.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers()) && !method.isSynthetic())
                 .map(Method::getName)
                 .toList();
         assertThat(publicMethodNames)
-                .contains("setOnTargetSizeChanged")
-                .doesNotContain("transport");
+                .containsExactlyInAnyOrder("setOnTargetSizeChanged", "setOnFramePresented");
     }
 }

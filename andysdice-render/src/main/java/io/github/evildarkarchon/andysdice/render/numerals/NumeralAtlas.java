@@ -4,13 +4,11 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
-import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.Objects;
-import org.joml.Vector2dc;
 
 /**
  * One Die Kind's numeral atlas (ADR-0008): every face's Numerals rasterised into its cell of a square image,
@@ -261,79 +259,6 @@ public final class NumeralAtlas {
      */
     public FloatBuffer putSlopes(FloatBuffer dest) {
         return dest.put(slopeRg);
-    }
-
-    /**
-     * A picture of the atlas for the dev gallery: every face's flat polygon in ivory on the darker blank surface,
-     * its recesses shaded by depth and its ink in near-black, scaled down to fit.
-     *
-     * @param maxPx the largest side the picture may have
-     * @return a new opaque image of {@code min(sizePx(), maxPx)} pixels square
-     */
-    public BufferedImage sheet(int maxPx) {
-        int out = Math.min(size, maxPx);
-        double scale = out / (double) size;
-        BufferedImage img = new BufferedImage(out, out, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = img.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(new Color(0x9c9484));
-            g.fillRect(0, 0, out, out);
-            g.setColor(new Color(0xe8e0cc));
-            for (NumeralLayout.Face face : layout.faces()) {
-                int cell = layout.cell(face.index());
-                Path2D polygon = new Path2D.Double();
-                for (Vector2dc p : face.polygon()) {
-                    double x = ((cell % layout.grid() + 0.5) * CELL_PX + p.x() * pxPerMm) * scale;
-                    double y = ((cell / layout.grid() + 0.5) * CELL_PX - p.y() * pxPerMm) * scale;
-                    if (polygon.getCurrentPoint() == null) {
-                        polygon.moveTo(x, y);
-                    } else {
-                        polygon.lineTo(x, y);
-                    }
-                }
-                polygon.closePath();
-                g.fill(polygon);
-            }
-        } finally {
-            g.dispose();
-        }
-        int ink = 0x1e1e1e;
-        for (int y = 0; y < out; y++) {
-            int y0 = (int) (y / scale);
-            int y1 = Math.max(y0 + 1, (int) ((y + 1) / scale));
-            for (int x = 0; x < out; x++) {
-                int x0 = (int) (x / scale);
-                int x1 = Math.max(x0 + 1, (int) ((x + 1) / scale));
-                // Box-average the source block under this pixel.
-                double p = 0;
-                double k = 0;
-                for (int sy = y0; sy < Math.min(y1, size); sy++) {
-                    for (int sx = x0; sx < Math.min(x1, size); sx++) {
-                        p += profile(sx, sy);
-                        k += ink(sx, sy);
-                    }
-                }
-                int n = (Math.min(y1, size) - y0) * (Math.min(x1, size) - x0);
-                p /= n;
-                k /= n;
-                if (p == 0) {
-                    continue;
-                }
-                int rgb = img.getRGB(x, y);
-                int r = mixChannel((rgb >> 16) & 0xff, (ink >> 16) & 0xff, p, k);
-                int gr = mixChannel((rgb >> 8) & 0xff, (ink >> 8) & 0xff, p, k);
-                int b = mixChannel(rgb & 0xff, ink & 0xff, p, k);
-                img.setRGB(x, y, (r << 16) | (gr << 8) | b);
-            }
-        }
-        return img;
-    }
-
-    /** A channel darkened by the recess's depth, then painted over by its ink. */
-    private static int mixChannel(int surface, int ink, double profile, double coverage) {
-        double shaded = surface * (1 - 0.3 * profile);
-        return (int) Math.round(shaded + (ink - shaded) * coverage);
     }
 
     private int index(int x, int y) {
